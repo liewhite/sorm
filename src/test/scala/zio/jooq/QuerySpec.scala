@@ -10,9 +10,10 @@ import org.h2.jdbcx.JdbcDataSource
 import java.sql.Connection
 
 // Import annotations and codecs
-import zio.jooq.annotation.{table, column, autoIncrement, pk}
+import zio.jooq.annotation.{table, column, autoIncrement, pk, index}
 import zio.jooq.codec.Decoder
 import zio.jooq.dsl.*
+import zio.jooq.schema.{Migrator, SchemaDiff, TableDef, ColumnDef, SqlType}
 
 // Test entity with explicit annotations
 @table("USERS")
@@ -31,10 +32,23 @@ case class Product(
   @column("PRICE") price: BigDecimal
 ) derives Decoder
 
+// Test entity for migration tests
+@table("ARTICLES")
+case class Article(
+  @pk @autoIncrement @column("ARTICLE_ID") id: Long,
+  @column("TITLE") title: String,
+  @column("CONTENT") content: Option[String],
+  @column("VIEWS") views: Int,
+  @column("CREATED_AT") createdAt: java.time.LocalDateTime
+) derives Decoder
+
 object QuerySpec extends ZIOSpecDefault {
 
   // Create Query Builder
   val query = Query.h2
+
+  // Create Migrator
+  val migrator = Migrator.h2
 
   // H2 DataSource layer
   val dataSourceLayer: ZLayer[Any, Nothing, DataSource] = ZLayer.succeed {
@@ -224,6 +238,96 @@ object QuerySpec extends ZIOSpecDefault {
         // IDs should be auto-generated, not 999 and 888
         allProducts.head.id != 999L,
         allProducts.head.id != 888L
+      )
+    },
+
+    // ========== Schema Migration Tests ==========
+
+    test("createTableDDL should generate correct DDL") {
+      val ddl = migrator.createTableDDL[Article]
+      assertTrue(
+        ddl.toUpperCase.contains("CREATE TABLE"),
+        ddl.toUpperCase.contains("ARTICLES"),
+        ddl.toUpperCase.contains("ARTICLE_ID"),
+        ddl.toUpperCase.contains("TITLE"),
+        ddl.toUpperCase.contains("CONTENT"),
+        ddl.toUpperCase.contains("VIEWS"),
+        ddl.toUpperCase.contains("CREATED_AT"),
+        ddl.toUpperCase.contains("PRIMARY KEY")
+      )
+    },
+
+    test("migrate should create table if not exists") {
+      for {
+        _ <- initDb
+        // First, ensure ARTICLES table doesn't exist
+        _ <- ZIO.serviceWithZIO[DataSource] { ds =>
+          ZIO.attemptBlocking {
+            val conn = ds.getConnection()
+            try {
+              val stmt = conn.createStatement()
+              stmt.execute("DROP TABLE IF EXISTS ARTICLES")
+              stmt.close()
+            } finally conn.close()
+          }
+        }
+        // Run migration
+        result <- migrator.migrate[Article]
+        // Verify table was created
+        schema <- migrator.readTableSchema("ARTICLES")
+      } yield assertTrue(
+        result.success,
+        result.diffs.nonEmpty,
+        schema.isDefined,
+        schema.get.columnNames.map(_.toUpperCase).contains("ARTICLE_ID"),
+        schema.get.columnNames.map(_.toUpperCase).contains("TITLE")
+      )
+    },
+
+    test("migrate should be idempotent (no changes on second run)") {
+      for {
+        _ <- initDb
+        // Ensure clean state
+        _ <- ZIO.serviceWithZIO[DataSource] { ds =>
+          ZIO.attemptBlocking {
+            val conn = ds.getConnection()
+            try {
+              val stmt = conn.createStatement()
+              stmt.execute("DROP TABLE IF EXISTS ARTICLES")
+              stmt.close()
+            } finally conn.close()
+          }
+        }
+        // First migration - creates table
+        result1 <- migrator.migrate[Article]
+        // Second migration - should find no changes
+        result2 <- migrator.migrate[Article]
+      } yield assertTrue(
+        result1.success,
+        result1.diffs.nonEmpty,
+        result2.success,
+        result2.diffs.isEmpty  // No changes on second run
+      )
+    },
+
+    test("readTableSchema should return None for non-existing table") {
+      for {
+        _ <- initDb
+        schema <- migrator.readTableSchema("NON_EXISTING_TABLE_XYZ")
+      } yield assertTrue(schema.isEmpty)
+    },
+
+    test("SchemaDiff.compare should detect missing table") {
+      val expected = TableDef(
+        "TEST_TABLE",
+        List(ColumnDef("ID", SqlType.BigInt, false)),
+        Some(List("ID")),
+        List.empty
+      )
+      val diffs = SchemaDiff.compare(expected, None)
+      assertTrue(
+        diffs.length == 1,
+        diffs.head.isInstanceOf[SchemaDiff.CreateTable]
       )
     }
   ).provide(dataSourceLayer) @@ TestAspect.sequential
