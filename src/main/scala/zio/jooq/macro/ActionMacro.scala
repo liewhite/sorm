@@ -1,11 +1,11 @@
 package zio.jooq.`macro`
 
 import scala.quoted.*
-import org.jooq.{DSLContext, Record, ResultQuery, Query => JooqBaseQuery, InsertSetStep, InsertSetMoreStep}
+import org.jooq.{DSLContext, Field, Record, ResultQuery, Query => JooqBaseQuery, InsertSetStep, InsertSetMoreStep, InsertValuesStepN, InsertOnDuplicateSetStep, InsertOnDuplicateSetMoreStep}
 import org.jooq.impl.DSL
 import zio.jooq.wrapper.{JooqQuery, JooqAction, JooqActionReturning}
 import zio.jooq.codec.{Decoder, Encoder}
-import zio.jooq.annotation.{table, column}
+import zio.jooq.annotation.{table, column, autoIncrement}
 
 object ActionMacro {
 
@@ -61,6 +61,232 @@ object ActionMacro {
         }
       }
       JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+    }
+  }
+
+  /** Implement batch insert - single SQL with multiple values */
+  def insertAllImpl[T <: Product: Type](
+    queryExpr: Expr[JooqQuery[T]],
+    valuesExpr: Expr[Iterable[T]]
+  )(using Quotes): Expr[JooqAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    // Filter out auto-increment columns for batch insert
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
+    val columnNames = columns.map(_.dbName)
+    val scalaFieldNames = columns.map(_.scalaName)
+
+    // Build value extractors for each field
+    val fieldExtractors: List[Expr[T => Any]] = columns.zipWithIndex.map { case (col, _) =>
+      val fieldSym = TypeRepr.of[T].typeSymbol.caseFields.find(_.name == col.scalaName).getOrElse {
+        report.errorAndAbort(s"Cannot find field ${col.scalaName}")
+      }
+      val fieldType = fieldSym.tree match {
+        case vd: ValDef => vd.tpt.tpe
+        case _ => report.errorAndAbort(s"Cannot get field type for ${col.scalaName}")
+      }
+      fieldType.asType match {
+        case '[ft] =>
+          val encoder = Expr.summon[Encoder[ft]].getOrElse {
+            report.errorAndAbort(s"No Encoder for ${fieldType.show}")
+          }
+          '{ (v: T) => $encoder.encode(${ Select('{ v }.asTerm, fieldSym).asExprOf[ft] }) }
+      }
+    }
+
+    '{
+      val q = $queryExpr
+      val values = $valuesExpr
+      val extractors: List[T => Any] = ${ Expr.ofList(fieldExtractors) }
+      val colNames: List[String] = ${ Expr.ofList(columnNames.map(Expr(_))) }
+
+      val valuesList = values.toList
+      if (valuesList.isEmpty) {
+        // Return a no-op action for empty list
+        JooqAction.noOp[T](q.getDialect, ${ Expr(tableName) })
+      } else {
+        val actionBuilder = (dsl: DSLContext) => {
+          val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
+          val fields: Array[Field[Any]] = colNames.map(n => DSL.field(DSL.name(n)).asInstanceOf[Field[Any]]).toArray
+          var insertQuery: InsertValuesStepN[org.jooq.Record] = dsl.insertInto(tbl, fields*)
+
+          valuesList.foreach { v =>
+            val rowValues: Array[Any] = extractors.map(_(v)).toArray
+            insertQuery = insertQuery.values(rowValues*)
+          }
+
+          insertQuery.asInstanceOf[JooqBaseQuery]
+        }
+        JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+      }
+    }
+  }
+
+  /** Implement upsert - INSERT ... ON CONFLICT/ON DUPLICATE KEY */
+  def upsertImpl[T <: Product: Type, K](
+    queryExpr: Expr[JooqQuery[T]],
+    valueExpr: Expr[T],
+    conflictKeysExpr: Expr[T => K],
+    updateFieldsExpr: Expr[Seq[T => Any]]
+  )(using Quotes): Expr[JooqAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
+
+    // Extract conflict key field names
+    val conflictFieldNames = extractFieldNames[T, K](conflictKeysExpr, schema)
+
+    // Extract update field names
+    val updateFieldNames = extractUpdateFieldNames[T](updateFieldsExpr, schema)
+
+    // Build value extractors
+    val fieldExtractors: List[Expr[(String, T => Any)]] = columns.map { col =>
+      val fieldSym = TypeRepr.of[T].typeSymbol.caseFields.find(_.name == col.scalaName).getOrElse {
+        report.errorAndAbort(s"Cannot find field ${col.scalaName}")
+      }
+      val fieldType = fieldSym.tree match {
+        case vd: ValDef => vd.tpt.tpe
+        case _ => report.errorAndAbort(s"Cannot get field type for ${col.scalaName}")
+      }
+      fieldType.asType match {
+        case '[ft] =>
+          val encoder = Expr.summon[Encoder[ft]].getOrElse {
+            report.errorAndAbort(s"No Encoder for ${fieldType.show}")
+          }
+          '{ (${ Expr(col.dbName) }, (v: T) => $encoder.encode(${ Select('{ v }.asTerm, fieldSym).asExprOf[ft] })) }
+      }
+    }
+
+    '{
+      val q = $queryExpr
+      val value = $valueExpr
+      val extractors: List[(String, T => Any)] = ${ Expr.ofList(fieldExtractors) }
+      val conflictKeys: List[String] = ${ Expr.ofList(conflictFieldNames.map(Expr(_))) }
+      val updateFields: List[String] = ${ Expr.ofList(updateFieldNames.map(Expr(_))) }
+
+      val actionBuilder = (dsl: DSLContext) => {
+        val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
+
+        // Build INSERT part
+        var insertQuery: InsertSetMoreStep[org.jooq.Record] = null
+        extractors.foreach { case (fieldName, extractor) =>
+          val field = DSL.field(DSL.name(fieldName))
+          val fieldValue = extractor(value)
+          if (insertQuery == null) {
+            insertQuery = dsl.insertInto(tbl).set(field, fieldValue)
+          } else {
+            insertQuery = insertQuery.set(field, fieldValue)
+          }
+        }
+
+        // Build ON CONFLICT/ON DUPLICATE KEY part
+        val conflictFieldsArr = conflictKeys.map(k => DSL.field(DSL.name(k))).toArray
+
+        // Use onConflict for all dialects (jOOQ handles dialect-specific translation)
+        var upsertQuery: InsertOnDuplicateSetMoreStep[org.jooq.Record] = null
+        val onConflict = insertQuery.onConflict(conflictFieldsArr*).doUpdate()
+
+        updateFields.foreach { fieldName =>
+          val field: Field[Object] = DSL.field(DSL.name(fieldName)).asInstanceOf[Field[Object]]
+          // Use excluded() for the value from the conflicting row
+          val excludedField: Field[Object] = DSL.field(DSL.name("excluded", fieldName)).asInstanceOf[Field[Object]]
+          if (upsertQuery == null) {
+            upsertQuery = onConflict.set[Object](field, excludedField)
+          } else {
+            upsertQuery = upsertQuery.set[Object](field, excludedField)
+          }
+        }
+
+        upsertQuery.asInstanceOf[JooqBaseQuery]
+      }
+      JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+    }
+  }
+
+  /** Implement batch upsert - single SQL with multiple values and ON CONFLICT */
+  def upsertAllImpl[T <: Product: Type, K](
+    queryExpr: Expr[JooqQuery[T]],
+    valuesExpr: Expr[Iterable[T]],
+    conflictKeysExpr: Expr[T => K],
+    updateFieldsExpr: Expr[Seq[T => Any]]
+  )(using Quotes): Expr[JooqAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
+    val columnNames = columns.map(_.dbName)
+
+    // Extract conflict key field names
+    val conflictFieldNames = extractFieldNames[T, K](conflictKeysExpr, schema)
+
+    // Extract update field names
+    val updateFieldNames = extractUpdateFieldNames[T](updateFieldsExpr, schema)
+
+    // Build value extractors
+    val fieldExtractors: List[Expr[T => Any]] = columns.map { col =>
+      val fieldSym = TypeRepr.of[T].typeSymbol.caseFields.find(_.name == col.scalaName).getOrElse {
+        report.errorAndAbort(s"Cannot find field ${col.scalaName}")
+      }
+      val fieldType = fieldSym.tree match {
+        case vd: ValDef => vd.tpt.tpe
+        case _ => report.errorAndAbort(s"Cannot get field type for ${col.scalaName}")
+      }
+      fieldType.asType match {
+        case '[ft] =>
+          val encoder = Expr.summon[Encoder[ft]].getOrElse {
+            report.errorAndAbort(s"No Encoder for ${fieldType.show}")
+          }
+          '{ (v: T) => $encoder.encode(${ Select('{ v }.asTerm, fieldSym).asExprOf[ft] }) }
+      }
+    }
+
+    '{
+      val q = $queryExpr
+      val values = $valuesExpr
+      val extractors: List[T => Any] = ${ Expr.ofList(fieldExtractors) }
+      val colNames: List[String] = ${ Expr.ofList(columnNames.map(Expr(_))) }
+      val conflictKeys: List[String] = ${ Expr.ofList(conflictFieldNames.map(Expr(_))) }
+      val updateFields: List[String] = ${ Expr.ofList(updateFieldNames.map(Expr(_))) }
+
+      val valuesList = values.toList
+      if (valuesList.isEmpty) {
+        JooqAction.noOp[T](q.getDialect, ${ Expr(tableName) })
+      } else {
+        val actionBuilder = (dsl: DSLContext) => {
+          val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
+          val fields: Array[Field[Any]] = colNames.map(n => DSL.field(DSL.name(n)).asInstanceOf[Field[Any]]).toArray
+
+          var insertQuery: InsertValuesStepN[org.jooq.Record] = dsl.insertInto(tbl, fields*)
+
+          valuesList.foreach { v =>
+            val rowValues: Array[Any] = extractors.map(_(v)).toArray
+            insertQuery = insertQuery.values(rowValues*)
+          }
+
+          // Build ON CONFLICT part
+          val conflictFieldsArr = conflictKeys.map(k => DSL.field(DSL.name(k))).toArray
+          var upsertQuery: InsertOnDuplicateSetMoreStep[org.jooq.Record] = null
+          val onConflict = insertQuery.onConflict(conflictFieldsArr*).doUpdate()
+
+          updateFields.foreach { fieldName =>
+            val field: Field[Object] = DSL.field(DSL.name(fieldName)).asInstanceOf[Field[Object]]
+            val excludedField: Field[Object] = DSL.field(DSL.name("excluded", fieldName)).asInstanceOf[Field[Object]]
+            if (upsertQuery == null) {
+              upsertQuery = onConflict.set[Object](field, excludedField)
+            } else {
+              upsertQuery = upsertQuery.set[Object](field, excludedField)
+            }
+          }
+
+          upsertQuery.asInstanceOf[JooqBaseQuery]
+        }
+        JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+      }
     }
   }
 
@@ -136,7 +362,7 @@ object ActionMacro {
   // ========== Helper Methods ==========
 
   private case class TableSchemaInfo(tableName: String, columns: List[ColumnSchemaInfo])
-  private case class ColumnSchemaInfo(scalaName: String, dbName: String)
+  private case class ColumnSchemaInfo(scalaName: String, dbName: String, isAutoIncrement: Boolean = false)
 
   private def readSchema[T: Type](using Quotes): TableSchemaInfo = {
     import quotes.reflect.*
@@ -160,10 +386,116 @@ object ActionMacro {
           if tpt.tpe =:= TypeRepr.of[column] => name
       }.getOrElse(toSnakeCase(param.name))
 
-      ColumnSchemaInfo(param.name, colName)
+      val isAutoInc = param.annotations.exists { ann =>
+        ann.tpe =:= TypeRepr.of[autoIncrement]
+      }
+
+      ColumnSchemaInfo(param.name, colName, isAutoInc)
     }
 
     TableSchemaInfo(tableName, columns)
+  }
+
+  /** Extract field names from a lambda like _.field or (_.f1, _.f2) */
+  private def extractFieldNames[T: Type, K](
+    expr: Expr[T => K],
+    schema: TableSchemaInfo
+  )(using Quotes): List[String] = {
+    import quotes.reflect.*
+
+    def unwrap(term: Term): Term = term match {
+      case Inlined(_, _, inner) => unwrap(inner)
+      case other => other
+    }
+
+    def extractLambda(term: Term): Option[(String, Term)] = term match {
+      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
+        Some((valDef.name, body))
+      case Block(_, Lambda(List(valDef: ValDef), body)) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case Lambda(List(valDef: ValDef), body) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case _ => None
+    }
+
+    def extractFields(body: Term, paramName: String): List[String] = body match {
+      // Single field: _.field
+      case Select(Ident(name), field) if name == paramName =>
+        val dbName = schema.columns.find(_.scalaName == field)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(field))
+        List(dbName)
+
+      // Tuple: (_.f1, _.f2, ...)
+      case Apply(TypeApply(Select(_, "apply"), _), args) =>
+        args.flatMap {
+          case Select(Ident(name), field) if name == paramName =>
+            val dbName = schema.columns.find(_.scalaName == field)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(field))
+            Some(dbName)
+          case _ => None
+        }
+
+      case _ =>
+        report.errorAndAbort(s"Cannot extract field names from: ${body.show}")
+    }
+
+    val unwrapped = unwrap(expr.asTerm)
+    extractLambda(unwrapped) match {
+      case Some((paramName, body)) => extractFields(body, paramName)
+      case None => report.errorAndAbort(s"Cannot parse expression: ${expr.asTerm.show}")
+    }
+  }
+
+  /** Extract field names from Seq[T => Any] for update fields */
+  private def extractUpdateFieldNames[T: Type](
+    expr: Expr[Seq[T => Any]],
+    schema: TableSchemaInfo
+  )(using Quotes): List[String] = {
+    import quotes.reflect.*
+
+    def unwrap(term: Term): Term = term match {
+      case Inlined(_, _, inner) => unwrap(inner)
+      case other => other
+    }
+
+    def extractLambdaField(term: Term): Option[String] = {
+      val unwrapped = unwrap(term)
+      unwrapped match {
+        case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
+          body match {
+            case Select(Ident(name), field) if name == valDef.name =>
+              val dbName = schema.columns.find(_.scalaName == field)
+                .map(_.dbName)
+                .getOrElse(toSnakeCase(field))
+              Some(dbName)
+            case _ => None
+          }
+        case Lambda(List(valDef: ValDef), body) =>
+          body match {
+            case Select(Ident(name), field) if name == valDef.name =>
+              val dbName = schema.columns.find(_.scalaName == field)
+                .map(_.dbName)
+                .getOrElse(toSnakeCase(field))
+              Some(dbName)
+            case _ => None
+          }
+        case _ => None
+      }
+    }
+
+    val unwrapped = unwrap(expr.asTerm)
+    unwrapped match {
+      // Seq(_.f1, _.f2, ...)
+      case Apply(TypeApply(Select(_, "apply"), _), args) =>
+        args.flatMap(extractLambdaField)
+      // Varargs: directly list of lambdas
+      case Typed(Repeated(elems, _), _) =>
+        elems.flatMap(extractLambdaField)
+      case _ =>
+        report.errorAndAbort(s"Cannot parse update fields: ${expr.asTerm.show}")
+    }
   }
 
   private def parseAssignment[T: Type](

@@ -12,22 +12,30 @@ import zio.jooq.codec.Decoder
 final class JooqAction[T](
   private[jooq] val actionBuilder: DSLContext => JooqBaseQuery,
   private[jooq] val dialect: SQLDialect,
-  private[jooq] val tableName: String
+  private[jooq] val tableName: String,
+  private[jooq] val isNoOp: Boolean = false
 ) {
 
   def sql: String = {
-    val dsl = DSL.using(dialect)
-    actionBuilder(dsl).getSQL
+    if (isNoOp) "-- no-op (empty batch)"
+    else {
+      val dsl = DSL.using(dialect)
+      actionBuilder(dsl).getSQL
+    }
   }
 
   def sqlWithParams: String = {
-    val dsl = DSL.using(dialect)
-    actionBuilder(dsl).getSQL(org.jooq.conf.ParamType.INLINED)
+    if (isNoOp) "-- no-op (empty batch)"
+    else {
+      val dsl = DSL.using(dialect)
+      actionBuilder(dsl).getSQL(org.jooq.conf.ParamType.INLINED)
+    }
   }
 
   /** Execute action, return affected row count */
   def execute: ZIO[DataSource, SQLException, Long] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
+    if (isNoOp) ZIO.succeed(0L)
+    else ZIO.serviceWithZIO[DataSource] { ds =>
       ZIO.attemptBlocking {
         val conn = ds.getConnection()
         try {
@@ -51,6 +59,15 @@ object JooqAction {
     dialect: SQLDialect,
     tableName: String
   ): JooqAction[T] = new JooqAction[T](actionBuilder, dialect, tableName)
+
+  /** Create a no-op action that returns 0 rows affected (for empty batch operations) */
+  def noOp[T](dialect: SQLDialect, tableName: String): JooqAction[T] =
+    new JooqAction[T](
+      actionBuilder = _ => null,  // Will be handled specially in execute
+      dialect = dialect,
+      tableName = tableName,
+      isNoOp = true
+    )
 }
 
 /** Action Wrapper with returning value */

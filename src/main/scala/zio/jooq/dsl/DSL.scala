@@ -51,6 +51,38 @@ extension [T <: Product](inline q: JooqQuery[T]) {
   inline def insert(inline value: T): JooqAction[T] =
     ${ ActionMacro.insertImpl[T]('q, 'value) }
 
+  /** Batch insert - single SQL with multiple VALUES
+    *
+    * Example:
+    * {{{
+    * query[User].insertAll(List(user1, user2, user3))
+    * // => INSERT INTO users (name, age) VALUES ('a', 1), ('b', 2), ('c', 3)
+    * }}}
+    */
+  inline def insertAll(inline values: Iterable[T]): JooqAction[T] =
+    ${ ActionMacro.insertAllImpl[T]('q, 'values) }
+
+  /** Upsert - INSERT ... ON CONFLICT DO UPDATE
+    *
+    * Example:
+    * {{{
+    * query[User].upsert(user)(_.id)(_.name, _.age)
+    * // PostgreSQL: INSERT INTO users (...) VALUES (...) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+    * }}}
+    */
+  inline def upsert[K](inline value: T)(inline conflictKeys: T => K)(inline updateFields: (T => Any)*): JooqAction[T] =
+    ${ ActionMacro.upsertImpl[T, K]('q, 'value, 'conflictKeys, 'updateFields) }
+
+  /** Batch upsert - INSERT multiple VALUES ... ON CONFLICT DO UPDATE
+    *
+    * Example:
+    * {{{
+    * query[User].upsertAll(users)(_.id)(_.name, _.age)
+    * }}}
+    */
+  inline def upsertAll[K](inline values: Iterable[T])(inline conflictKeys: T => K)(inline updateFields: (T => Any)*): JooqAction[T] =
+    ${ ActionMacro.upsertAllImpl[T, K]('q, 'values, 'conflictKeys, 'updateFields) }
+
   /** Update records matching the query */
   inline def update(inline f: T => (Any, Any)): JooqAction[T] =
     ${ ActionMacro.updateImpl[T]('q, 'f) }

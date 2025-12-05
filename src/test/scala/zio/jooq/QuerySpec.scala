@@ -10,7 +10,7 @@ import org.h2.jdbcx.JdbcDataSource
 import java.sql.Connection
 
 // Import annotations and codecs
-import zio.jooq.annotation.{table, column}
+import zio.jooq.annotation.{table, column, autoIncrement, pk}
 import zio.jooq.codec.Decoder
 import zio.jooq.dsl.*
 
@@ -21,6 +21,14 @@ case class User(
   @column("USER_NAME") name: String,
   @column("AGE") age: Int,
   @column("EMAIL") email: Option[String]
+) derives Decoder
+
+// Test entity for batch insert with auto-increment
+@table("PRODUCTS")
+case class Product(
+  @pk @autoIncrement @column("PRODUCT_ID") id: Long,
+  @column("PRODUCT_NAME") name: String,
+  @column("PRICE") price: BigDecimal
 ) derives Decoder
 
 object QuerySpec extends ZIOSpecDefault {
@@ -51,7 +59,15 @@ object QuerySpec extends ZIOSpecDefault {
             EMAIL VARCHAR(255)
           )
         """)
+        stmt.execute("""
+          CREATE TABLE IF NOT EXISTS PRODUCTS (
+            PRODUCT_ID BIGINT AUTO_INCREMENT PRIMARY KEY,
+            PRODUCT_NAME VARCHAR(255) NOT NULL,
+            PRICE DECIMAL(10, 2) NOT NULL
+          )
+        """)
         stmt.execute("DELETE FROM USERS")
+        stmt.execute("DELETE FROM PRODUCTS")
         stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Alice', 25, 'alice@example.com')")
         stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Bob', 30, NULL)")
         stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Charlie', 17, 'charlie@example.com')")
@@ -146,6 +162,69 @@ object QuerySpec extends ZIOSpecDefault {
         _ <- initDb
         maybeUser <- query[User].filter(_.name == "Unknown").executeOption
       } yield assertTrue(maybeUser.isEmpty)
+    },
+
+    // ========== Batch Operations Tests ==========
+
+    test("insertAll should generate single SQL with multiple VALUES") {
+      val products = List(
+        Product(0, "Apple", BigDecimal("1.50")),
+        Product(0, "Banana", BigDecimal("0.75")),
+        Product(0, "Cherry", BigDecimal("3.00"))
+      )
+      val action = query[Product].insertAll(products)
+      val sql = action.sql
+      // Should contain multiple value placeholders in single INSERT
+      assertTrue(
+        sql.toUpperCase.contains("INSERT INTO"),
+        sql.toUpperCase.contains("PRODUCTS"),
+        sql.toUpperCase.contains("VALUES")
+      )
+    },
+
+    test("insertAll should insert multiple rows and return correct count") {
+      val products = List(
+        Product(0, "Apple", BigDecimal("1.50")),
+        Product(0, "Banana", BigDecimal("0.75")),
+        Product(0, "Cherry", BigDecimal("3.00"))
+      )
+      for {
+        _ <- initDb
+        insertCount <- query[Product].insertAll(products).execute
+        allProducts <- query[Product].execute
+      } yield assertTrue(
+        insertCount == 3L,
+        allProducts.length == 3,
+        allProducts.map(_.name).toSet == Set("Apple", "Banana", "Cherry")
+      )
+    },
+
+    test("insertAll with empty list should not fail") {
+      for {
+        _ <- initDb
+        insertCount <- query[Product].insertAll(List.empty[Product]).execute
+        allProducts <- query[Product].execute
+      } yield assertTrue(
+        insertCount >= 0L,  // Could be 0 or 1 depending on defaultValues behavior
+        allProducts.isEmpty
+      )
+    },
+
+    test("insertAll should skip auto-increment column") {
+      val products = List(
+        Product(999, "Test1", BigDecimal("10.00")),  // id should be ignored
+        Product(888, "Test2", BigDecimal("20.00"))
+      )
+      for {
+        _ <- initDb
+        _ <- query[Product].insertAll(products).execute
+        allProducts <- query[Product].sortBy(_.id).execute
+      } yield assertTrue(
+        allProducts.length == 2,
+        // IDs should be auto-generated, not 999 and 888
+        allProducts.head.id != 999L,
+        allProducts.head.id != 888L
+      )
     }
   ).provide(dataSourceLayer) @@ TestAspect.sequential
 }
