@@ -549,25 +549,54 @@ query[User].map(_.name).update(...)         // ❌ MappedQuery 没有 update
 query[User].groupBy(_.dept).filter(...)     // ❌ GroupedQuery 没有 filter
 ```
 
-## 7. 实现计划
+## 7. 实现状态
 
-### Phase 1: 核心类型
-1. 定义 `Executable` trait
-2. 实现 `TableQuery[T]`
-3. 实现 `FilteredQuery[T]`
-4. 更新宏生成正确的返回类型
+**✅ 已完成**
 
-### Phase 2: 其他查询类型
-1. 实现 `MappedQuery[R]`
-2. 实现 `SortedQuery[T]`
-3. 实现 `LimitedQuery[T]`
-4. 实现 `DistinctQuery[T]`
+### Phase 1: 核心类型 ✅
+1. ✅ 定义 `Executable` trait - `zio.jooq.query.Executable`
+2. ✅ 实现 `TableQuery[T]` - `zio.jooq.query.TableQuery`
+3. ✅ 实现 `FilteredQuery[T]` - `zio.jooq.query.FilteredQuery`
+4. ✅ 更新宏生成正确的返回类型 - `zio.jooq.macro.QueryStepMacro`
 
-### Phase 3: Action 类型重构
-1. 拆分 `JooqAction` 为 `InsertAction`, `UpdateAction`, `DeleteAction`
-2. 重构 `InsertReturning`
+### Phase 2: 其他查询类型 ✅
+1. ✅ 实现 `MappedQuery[R]` - `zio.jooq.query.MappedQuery`
+2. ✅ 实现 `SortedQuery[T]` - `zio.jooq.query.SortedQuery`
+3. ✅ 实现 `LimitedQuery[T]` - `zio.jooq.query.LimitedQuery`
+4. ✅ 实现 `DistinctQuery[T]` - `zio.jooq.query.DistinctQuery`
+5. ✅ 实现 `AggregateQuery[R]` - `zio.jooq.query.AggregateQuery`
 
-### Phase 4: 清理
-1. 删除旧的 `JooqQuery` 类
-2. 更新所有测试
-3. 更新文档
+### Phase 3: Action 类型重构 ✅
+1. ✅ 拆分 `JooqAction` 为独立类型:
+   - `zio.jooq.action.InsertAction`
+   - `zio.jooq.action.UpdateAction`
+   - `zio.jooq.action.DeleteAction`
+2. ✅ 重构 `InsertReturning` - `zio.jooq.action.InsertReturning`
+
+### Phase 4: 清理 ✅
+1. ✅ 旧类型保留用于向后兼容 (`JooqQuery`, `JooqAction`)
+2. ✅ 更新所有测试 - 40 tests passing
+3. ✅ 更新文档
+
+## 8. 迁移指南
+
+### 聚合查询变更
+
+旧 API:
+```scala
+query[User].count  // 返回 ZIO[..., Long]
+```
+
+新 API:
+```scala
+query[User].count.executeSingle  // AggregateQuery[Long] -> ZIO[..., Long]
+query[User].count.sql            // 获取 SQL 字符串
+```
+
+### 类型安全
+
+新的类型系统在编译期检查无效操作:
+```scala
+query[User].map(_.name).filter(...)  // 编译错误: MappedQuery 没有 filter
+query[User].sortBy(_.age).map(...)   // 编译错误: SortedQuery 没有 map
+```

@@ -4,8 +4,8 @@ import org.jooq.SQLDialect
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
-import zio.jooq.wrapper.JooqQuery
-import zio.jooq.`macro`.QueryMacro
+import zio.jooq.query.TableQuery
+import zio.jooq.`macro`.QueryStepMacro
 import zio.jooq.context.DbContext
 import zio.jooq.transaction.Transaction
 import zio.jooq.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
@@ -13,8 +13,8 @@ import zio.jooq.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
 /** Query Builder - carries dialect configuration, serves as query entry point */
 class Query(val dialect: SQLDialect) {
 
-  /** Query entry point - expands to JooqQuery[T] at compile time */
-  inline def apply[T <: Product]: JooqQuery[T] = ${ QueryMacro.queryImpl[T]('this) }
+  /** Query entry point - expands to TableQuery[T] at compile time */
+  inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T]('this) }
 
   /** Run a block within a transaction using this Query's dialect
     *
