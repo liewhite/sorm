@@ -578,24 +578,25 @@ query[User].groupBy(_.dept).filter(...)     // ❌ GroupedQuery 没有 filter
 2. ✅ 更新所有测试 - 40 tests passing
 3. ✅ 更新文档
 
-## 8. 迁移指南
+## 8. API 设计
 
-### 聚合查询变更
+### 聚合查询
 
-旧 API:
+非分组聚合返回 `AggregateQuery[R]`，`.execute` 返回单值：
 ```scala
-query[User].count  // 返回 ZIO[..., Long]
+query[User].count.execute        // ZIO[DbContext, SQLException, Long]
+query[User].sum(_.age).execute   // ZIO[DbContext, SQLException, BigDecimal]
+query[User].count.sql            // 获取 SQL 字符串
 ```
 
-新 API:
+分组聚合通过 `GroupedQuery`，`.count` 等方法返回列表：
 ```scala
-query[User].count.executeSingle  // AggregateQuery[Long] -> ZIO[..., Long]
-query[User].count.sql            // 获取 SQL 字符串
+query[User].groupBy(_.dept).count  // ZIO[..., List[(String, Long)]]
 ```
 
 ### 类型安全
 
-新的类型系统在编译期检查无效操作:
+类型系统在编译期检查无效操作:
 ```scala
 query[User].map(_.name).filter(...)  // 编译错误: MappedQuery 没有 filter
 query[User].sortBy(_.age).map(...)   // 编译错误: SortedQuery 没有 map

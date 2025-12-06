@@ -458,35 +458,35 @@ object QuerySpec extends ZIOSpecDefault {
     test("count should return total number of records") {
       for {
         _ <- initDb
-        total <- query[User].count.executeSingle
+        total <- query[User].count.execute
       } yield assertTrue(total == 3L)
     },
 
     test("sum should calculate sum of field") {
       for {
         _ <- initDb
-        totalAge <- query[User].sum(_.age).executeSingle
+        totalAge <- query[User].sum(_.age).execute
       } yield assertTrue(totalAge == BigDecimal(72))  // 25 + 30 + 17 = 72
     },
 
     test("avg should calculate average of field") {
       for {
         _ <- initDb
-        avgAge <- query[User].avg(_.age).executeSingle
+        avgAge <- query[User].avg(_.age).execute
       } yield assertTrue(avgAge == BigDecimal(24))  // 72 / 3 = 24
     },
 
     test("min should return minimum value") {
       for {
         _ <- initDb
-        minAge <- query[User].min(_.age).executeSingle
+        minAge <- query[User].min(_.age).execute
       } yield assertTrue(minAge == 17)
     },
 
     test("max should return maximum value") {
       for {
         _ <- initDb
-        maxAge <- query[User].max(_.age).executeSingle
+        maxAge <- query[User].max(_.age).execute
       } yield assertTrue(maxAge == 30)
     },
 
