@@ -24,46 +24,50 @@ object ActionMacro {
     '{
       val q = $queryExpr
       val value = $valueExpr
-      val actionBuilder = (dsl: DSLContext) => {
-        val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
-        ${
-          // Generate field assignments - only for non-auto-increment columns
-          val allColumns = schema.columns
-          val assignments: List[Expr[(String, Any)]] = columns.map { col =>
-            val dbName = col.dbName
-            val idx = allColumns.indexWhere(_.scalaName == col.scalaName)
-            val fieldSym = TypeRepr.of[T].typeSymbol.caseFields(idx)
-            val fieldType = fieldSym.tree match {
-              case vd: ValDef => vd.tpt.tpe
-              case _ => report.errorAndAbort(s"Cannot get field type")
-            }
-            fieldType.asType match {
-              case '[ft] =>
-                val encoder = Expr.summon[Encoder[ft]].getOrElse {
-                  report.errorAndAbort(s"No Encoder for ${fieldType.show}")
-                }
-                '{
-                  (${ Expr(dbName) }, $encoder.encode(${ Select('{ value }.asTerm, fieldSym).asExprOf[ft] }))
-                }
-            }
-          }
 
-          '{
-            val fieldsAndValues = ${ Expr.ofList(assignments) }
-            var insertQuery: InsertSetMoreStep[org.jooq.Record] = null
-            fieldsAndValues.foreach { case (fieldName, fieldValue) =>
-              val field: Field[Object] = DSL.field(DSL.name(fieldName))
-              if (insertQuery == null) {
-                insertQuery = dsl.insertInto(tbl).set[Object](field, fieldValue.asInstanceOf[Object])
-              } else {
-                insertQuery = insertQuery.set[Object](field, fieldValue.asInstanceOf[Object])
+      // Build field assignments at runtime
+      val fieldsAndValues: List[(String, Any)] = ${
+        val allColumns = schema.columns
+        val assignments: List[Expr[(String, Any)]] = columns.map { col =>
+          val dbName = col.dbName
+          val idx = allColumns.indexWhere(_.scalaName == col.scalaName)
+          val fieldSym = TypeRepr.of[T].typeSymbol.caseFields(idx)
+          val fieldType = fieldSym.tree match {
+            case vd: ValDef => vd.tpt.tpe
+            case _ => report.errorAndAbort(s"Cannot get field type")
+          }
+          fieldType.asType match {
+            case '[ft] =>
+              val encoder = Expr.summon[Encoder[ft]].getOrElse {
+                report.errorAndAbort(s"No Encoder for ${fieldType.show}")
               }
-            }
-            insertQuery.asInstanceOf[JooqBaseQuery]
+              '{
+                (${ Expr(dbName) }, $encoder.encode(${ Select('{ value }.asTerm, fieldSym).asExprOf[ft] }))
+              }
           }
         }
+        Expr.ofList(assignments)
       }
-      JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+
+      // Build the insert query
+      def buildInsertQuery(dsl: DSLContext): InsertSetMoreStep[org.jooq.Record] = {
+        val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
+        var insertQuery: InsertSetMoreStep[org.jooq.Record] = null
+        fieldsAndValues.foreach { case (fieldName, fieldValue) =>
+          val field: Field[Object] = DSL.field(DSL.name(fieldName))
+          if (insertQuery == null) {
+            insertQuery = dsl.insertInto(tbl).set[Object](field, fieldValue.asInstanceOf[Object])
+          } else {
+            insertQuery = insertQuery.set[Object](field, fieldValue.asInstanceOf[Object])
+          }
+        }
+        insertQuery
+      }
+
+      val actionBuilder = (dsl: DSLContext) => buildInsertQuery(dsl).asInstanceOf[JooqBaseQuery]
+      val returningBuilder = (dsl: DSLContext) => buildInsertQuery(dsl).asInstanceOf[org.jooq.InsertReturningStep[org.jooq.Record]]
+
+      JooqAction.insert[T](actionBuilder, returningBuilder, q.getDialect, ${ Expr(tableName) })
     }
   }
 
@@ -541,11 +545,15 @@ object ActionMacro {
     '{
       val a = $actionExpr
       val actionBuilder = (dsl: DSLContext) => {
-        val tbl = DSL.table(DSL.name(a.getTableName))
-        dsl.insertInto(tbl)
-           .defaultValues()
-           .returningResult(DSL.field(DSL.name(${ Expr(fieldName) })))
-           .asInstanceOf[ResultQuery[Record]]
+        // Use the insertReturningBuilder from the insert action
+        a.getInsertReturningBuilder match {
+          case Some(builder) =>
+            builder(dsl)
+              .returningResult(DSL.field(DSL.name(${ Expr(fieldName) })))
+              .asInstanceOf[ResultQuery[Record]]
+          case None =>
+            throw new IllegalStateException("returningGenerated can only be used with insert actions")
+        }
       }
       JooqActionReturning[R](actionBuilder, $decoder, a.getDialect)
     }

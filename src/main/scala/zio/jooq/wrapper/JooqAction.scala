@@ -49,6 +49,7 @@ final class JooqAction[T](
   private[jooq] def getActionBuilder: DSLContext => JooqBaseQuery = actionBuilder
   private[jooq] def getDialect: SQLDialect = dialect
   private[jooq] def getTableName: String = tableName
+  private[jooq] def getInsertReturningBuilder: Option[DSLContext => InsertReturningStep[Record]] = insertReturningBuilder
 }
 
 object JooqAction {
@@ -57,6 +58,14 @@ object JooqAction {
     dialect: SQLDialect,
     tableName: String
   ): JooqAction[T] = new JooqAction[T](actionBuilder, dialect, tableName)
+
+  /** Create an insert action with returning support */
+  def insert[T](
+    actionBuilder: DSLContext => JooqBaseQuery,
+    insertReturningBuilder: DSLContext => InsertReturningStep[Record],
+    dialect: SQLDialect,
+    tableName: String
+  ): JooqAction[T] = new JooqAction[T](actionBuilder, dialect, tableName, isNoOp = false, Some(insertReturningBuilder))
 
   /** Create a no-op action that returns 0 rows affected (for empty batch operations) */
   def noOp[T](dialect: SQLDialect, tableName: String): JooqAction[T] =
