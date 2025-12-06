@@ -14,6 +14,7 @@ import zio.jooq.annotation.{table, column, autoIncrement, pk, index}
 import zio.jooq.codec.Decoder
 import zio.jooq.dsl.*
 import zio.jooq.schema.{Migrator, SchemaDiff, TableDef, ColumnDef, SqlType}
+import zio.jooq.transaction.{Transaction, executeIn}
 
 // Test entity with explicit annotations
 @table("USERS")
@@ -147,6 +148,44 @@ object QuerySpec extends ZIOSpecDefault {
         users <- query[User].sortBy(_.age).execute
       } yield assertTrue(
         users.map(_.name) == List("Charlie", "Alice", "Bob")
+      )
+    },
+
+    test("sortByDesc should order results descending") {
+      for {
+        _ <- initDb
+        users <- query[User].sortByDesc(_.age).execute
+      } yield assertTrue(
+        users.map(_.name) == List("Bob", "Alice", "Charlie")
+      )
+    },
+
+    test("orderByDesc should be alias for sortByDesc") {
+      for {
+        _ <- initDb
+        users <- query[User].orderByDesc(_.age).execute
+      } yield assertTrue(
+        users.map(_.name) == List("Bob", "Alice", "Charlie")
+      )
+    },
+
+    test("sortByNullsFirst should put NULL values first") {
+      for {
+        _ <- initDb
+        users <- query[User].sortByNullsFirst(_.email).execute
+      } yield assertTrue(
+        // Bob has null email, should be first
+        users.head.name == "Bob"
+      )
+    },
+
+    test("sortByNullsLast should put NULL values last") {
+      for {
+        _ <- initDb
+        users <- query[User].sortByNullsLast(_.email).execute
+      } yield assertTrue(
+        // Bob has null email, should be last
+        users.last.name == "Bob"
       )
     },
 
@@ -328,6 +367,118 @@ object QuerySpec extends ZIOSpecDefault {
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.CreateTable]
+      )
+    },
+
+    // ========== Aggregate Query Tests ==========
+
+    test("count should return total number of records") {
+      for {
+        _ <- initDb
+        total <- query[User].count
+      } yield assertTrue(total == 3L)
+    },
+
+    test("sum should calculate sum of field") {
+      for {
+        _ <- initDb
+        totalAge <- query[User].sum(_.age)
+      } yield assertTrue(totalAge == BigDecimal(72))  // 25 + 30 + 17 = 72
+    },
+
+    test("avg should calculate average of field") {
+      for {
+        _ <- initDb
+        avgAge <- query[User].avg(_.age)
+      } yield assertTrue(avgAge == BigDecimal(24))  // 72 / 3 = 24
+    },
+
+    test("min should return minimum value") {
+      for {
+        _ <- initDb
+        minAge <- query[User].min(_.age)
+      } yield assertTrue(minAge == 17)
+    },
+
+    test("max should return maximum value") {
+      for {
+        _ <- initDb
+        maxAge <- query[User].max(_.age)
+      } yield assertTrue(maxAge == 30)
+    },
+
+    test("groupBy count should group and count records") {
+      for {
+        _ <- initDb
+        // All users have unique ages, so each group has 1 record
+        grouped <- query[User].groupBy(_.age).count
+      } yield assertTrue(
+        grouped.length == 3,
+        grouped.forall(_._2 == 1L)
+      )
+    },
+
+    // ========== Transaction Tests ==========
+
+    test("transaction should commit on success") {
+      for {
+        _ <- initDb
+        // Insert in transaction
+        _ <- Transaction.run(SQLDialect.H2) { ctx =>
+          for {
+            _ <- query[Product].insert(Product(0, "TxProduct1", BigDecimal("10.00"))).executeIn(ctx)
+            _ <- query[Product].insert(Product(0, "TxProduct2", BigDecimal("20.00"))).executeIn(ctx)
+          } yield ()
+        }
+        // Verify inserts persisted
+        products <- query[Product].execute
+      } yield assertTrue(
+        products.length == 2,
+        products.map(_.name).toSet == Set("TxProduct1", "TxProduct2")
+      )
+    },
+
+    test("transaction should rollback on failure") {
+      for {
+        _ <- initDb
+        // Insert one product first
+        _ <- query[Product].insert(Product(0, "PreExisting", BigDecimal("5.00"))).execute
+        // Try a transaction that will fail
+        _ <- Transaction.run(SQLDialect.H2) { ctx =>
+          for {
+            _ <- query[Product].insert(Product(0, "TxWillFail", BigDecimal("15.00"))).executeIn(ctx)
+            // Force failure
+            _ <- ZIO.fail(new java.sql.SQLException("Intentional failure"))
+          } yield ()
+        }.ignore
+        // Verify the transaction was rolled back
+        products <- query[Product].execute
+      } yield assertTrue(
+        products.length == 1,
+        products.head.name == "PreExisting"
+      )
+    },
+
+    test("savepoint should allow partial rollback") {
+      for {
+        _ <- initDb
+        result <- Transaction.run(SQLDialect.H2) { ctx =>
+          for {
+            _ <- query[Product].insert(Product(0, "Committed", BigDecimal("10.00"))).executeIn(ctx)
+            // Create savepoint, insert, then rollback to savepoint
+            _ <- Transaction.withSavepoint(ctx, "sp1") {
+              for {
+                _ <- query[Product].insert(Product(0, "WillRollback", BigDecimal("20.00"))).executeIn(ctx)
+                _ <- ZIO.fail(new java.sql.SQLException("Rollback to savepoint"))
+              } yield ()
+            }.ignore
+            _ <- query[Product].insert(Product(0, "AfterSavepoint", BigDecimal("30.00"))).executeIn(ctx)
+          } yield ()
+        }
+        products <- query[Product].execute
+      } yield assertTrue(
+        products.length == 2,
+        products.map(_.name).toSet == Set("Committed", "AfterSavepoint")
       )
     }
   ).provide(dataSourceLayer) @@ TestAspect.sequential

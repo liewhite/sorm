@@ -56,6 +56,21 @@ final class JooqQuery[T](
   def executeOption: ZIO[DataSource, SQLException, Option[T]] =
     execute.map(_.headOption)
 
+  /** Execute aggregate query returning a single value */
+  def executeAggregate[R](aggQuery: DSLContext => ResultQuery[Record], resultDecoder: Decoder[R]): ZIO[DataSource, SQLException, R] =
+    ZIO.serviceWithZIO[DataSource] { ds =>
+      ZIO.attemptBlocking {
+        val conn = ds.getConnection()
+        try {
+          val dsl = DSL.using(conn, dialect)
+          val result = aggQuery(dsl).fetchOne()
+          resultDecoder.decode(result, 0)
+        } finally {
+          conn.close()
+        }
+      }.refineToOrDie[SQLException]
+    }
+
   /** Internal: Create new query with modified builder */
   private[jooq] def withBuilder[R](
     newBuilder: DSLContext => ResultQuery[Record],

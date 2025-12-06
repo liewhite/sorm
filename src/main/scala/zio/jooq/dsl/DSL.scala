@@ -1,8 +1,18 @@
 package zio.jooq.dsl
 
-import zio.jooq.wrapper.{JooqQuery, JooqAction, JooqActionReturning}
+import zio.jooq.wrapper.{JooqQuery, JooqAction, JooqActionReturning, GroupedQuery}
 import zio.jooq.`macro`.{QueryMacro, ActionMacro, LiftMacro}
 import zio.jooq.codec.Decoder
+import zio.ZIO
+import javax.sql.DataSource
+import java.sql.SQLException
+
+/** Sort nulls handling */
+enum SortNulls {
+  case Default     // Use database default
+  case NullsFirst  // NULLS FIRST
+  case NullsLast   // NULLS LAST
+}
 
 /** Query DSL extension methods */
 extension [T <: Product](inline q: JooqQuery[T]) {
@@ -19,13 +29,37 @@ extension [T <: Product](inline q: JooqQuery[T]) {
   inline def map[R](inline f: T => R)(using Decoder[R]): JooqQuery[R] =
     ${ QueryMacro.mapImpl[T, R]('q, 'f) }
 
-  /** Sort by field */
+  /** Sort by field (ascending) */
   inline def sortBy[R](inline f: T => R): JooqQuery[T] =
-    ${ QueryMacro.sortByImpl[T, R]('q, 'f) }
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{false}, '{SortNulls.Default}) }
+
+  /** Sort by field (descending) */
+  inline def sortByDesc[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{true}, '{SortNulls.Default}) }
+
+  /** Sort by field with NULLS FIRST (ascending) */
+  inline def sortByNullsFirst[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{false}, '{SortNulls.NullsFirst}) }
+
+  /** Sort by field with NULLS LAST (ascending) */
+  inline def sortByNullsLast[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{false}, '{SortNulls.NullsLast}) }
+
+  /** Sort by field descending with NULLS FIRST */
+  inline def sortByDescNullsFirst[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{true}, '{SortNulls.NullsFirst}) }
+
+  /** Sort by field descending with NULLS LAST */
+  inline def sortByDescNullsLast[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{true}, '{SortNulls.NullsLast}) }
 
   /** Alias for sortBy */
   inline def orderBy[R](inline f: T => R): JooqQuery[T] =
-    ${ QueryMacro.sortByImpl[T, R]('q, 'f) }
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{false}, '{SortNulls.Default}) }
+
+  /** Alias for sortByDesc */
+  inline def orderByDesc[R](inline f: T => R): JooqQuery[T] =
+    ${ QueryMacro.sortByImpl[T, R]('q, 'f, '{true}, '{SortNulls.Default}) }
 
   /** Limit results */
   inline def take(inline n: Int): JooqQuery[T] =
@@ -46,6 +80,34 @@ extension [T <: Product](inline q: JooqQuery[T]) {
   /** Remove duplicates */
   inline def distinct: JooqQuery[T] =
     ${ QueryMacro.distinctImpl[T]('q) }
+
+  // ========== Aggregate Methods ==========
+
+  /** Count all records */
+  inline def count: ZIO[DataSource, SQLException, Long] =
+    ${ QueryMacro.countImpl[T]('q) }
+
+  /** Sum of a field */
+  inline def sum[R](inline f: T => R): ZIO[DataSource, SQLException, BigDecimal] =
+    ${ QueryMacro.sumImpl[T, R]('q, 'f) }
+
+  /** Average of a field */
+  inline def avg[R](inline f: T => R): ZIO[DataSource, SQLException, BigDecimal] =
+    ${ QueryMacro.avgImpl[T, R]('q, 'f) }
+
+  /** Minimum value of a field */
+  inline def min[R](inline f: T => R)(using Decoder[R]): ZIO[DataSource, SQLException, R] =
+    ${ QueryMacro.minImpl[T, R]('q, 'f) }
+
+  /** Maximum value of a field */
+  inline def max[R](inline f: T => R)(using Decoder[R]): ZIO[DataSource, SQLException, R] =
+    ${ QueryMacro.maxImpl[T, R]('q, 'f) }
+
+  /** Group by a field */
+  inline def groupBy[K](inline f: T => K)(using Decoder[K]): GroupedQuery[T, K] =
+    ${ QueryMacro.groupByImpl[T, K]('q, 'f) }
+
+  // ========== Write Operations ==========
 
   /** Insert a record */
   inline def insert(inline value: T): JooqAction[T] =

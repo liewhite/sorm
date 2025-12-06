@@ -18,7 +18,8 @@ object ActionMacro {
 
     val schema = readSchema[T]
     val tableName = schema.tableName
-    val columns = schema.columns
+    // Filter out auto-increment columns for insert
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
 
     '{
       val q = $queryExpr
@@ -26,9 +27,11 @@ object ActionMacro {
       val actionBuilder = (dsl: DSLContext) => {
         val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
         ${
-          // Generate field assignments
-          val assignments: List[Expr[(String, Any)]] = columns.zipWithIndex.map { case (col, idx) =>
+          // Generate field assignments - only for non-auto-increment columns
+          val allColumns = schema.columns
+          val assignments: List[Expr[(String, Any)]] = columns.map { col =>
             val dbName = col.dbName
+            val idx = allColumns.indexWhere(_.scalaName == col.scalaName)
             val fieldSym = TypeRepr.of[T].typeSymbol.caseFields(idx)
             val fieldType = fieldSym.tree match {
               case vd: ValDef => vd.tpt.tpe
@@ -49,11 +52,11 @@ object ActionMacro {
             val fieldsAndValues = ${ Expr.ofList(assignments) }
             var insertQuery: InsertSetMoreStep[org.jooq.Record] = null
             fieldsAndValues.foreach { case (fieldName, fieldValue) =>
-              val field = DSL.field(DSL.name(fieldName))
+              val field: Field[Object] = DSL.field(DSL.name(fieldName))
               if (insertQuery == null) {
-                insertQuery = dsl.insertInto(tbl).set(field, fieldValue)
+                insertQuery = dsl.insertInto(tbl).set[Object](field, fieldValue.asInstanceOf[Object])
               } else {
-                insertQuery = insertQuery.set(field, fieldValue)
+                insertQuery = insertQuery.set[Object](field, fieldValue.asInstanceOf[Object])
               }
             }
             insertQuery.asInstanceOf[JooqBaseQuery]
