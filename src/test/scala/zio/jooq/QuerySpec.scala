@@ -563,6 +563,329 @@ object QuerySpec extends ZIOSpecDefault {
         products.length == 2,
         products.map(_.name).toSet == Set("Committed", "AfterSavepoint")
       )
+    },
+
+    // ========== TableQuery Additional Tests ==========
+
+    test("drop should skip first N results") {
+      for {
+        _ <- initDb
+        users <- query[User].sortBy(_.age).drop(1).execute
+      } yield assertTrue(
+        users.length == 2,
+        users.map(_.name) == List("Alice", "Bob")  // Charlie (17) skipped
+      )
+    },
+
+    test("TableQuery distinct should return all records with DISTINCT clause") {
+      // distinct on TableQuery returns unique rows (all unique when all columns considered)
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "David", 25, None)).execute  // Same age as Alice, but different name
+        users <- query[User].distinct.execute
+      } yield assertTrue(
+        users.length == 4  // All 4 users are distinct (different ids and names)
+      )
+    },
+
+    test("map should project specific fields") {
+      for {
+        _ <- initDb
+        names <- query[User].map(_.name).execute
+      } yield assertTrue(
+        names.length == 3,
+        names.toSet == Set("Alice", "Bob", "Charlie")
+      )
+    },
+
+    test("map should project tuples") {
+      for {
+        _ <- initDb
+        pairs <- query[User].map(u => (u.name, u.age)).execute
+      } yield assertTrue(
+        pairs.length == 3,
+        pairs.contains(("Alice", 25)),
+        pairs.contains(("Bob", 30)),
+        pairs.contains(("Charlie", 17))
+      )
+    },
+
+    // ========== FilteredQuery Additional Tests ==========
+
+    test("filter then map should work") {
+      for {
+        _ <- initDb
+        names <- query[User].filter(_.age >= 18).map(_.name).execute
+      } yield assertTrue(
+        names.length == 2,
+        names.toSet == Set("Alice", "Bob")
+      )
+    },
+
+    test("filter then sortBy should order filtered results") {
+      for {
+        _ <- initDb
+        users <- query[User].filter(_.age >= 18).sortBy(_.name).execute
+      } yield assertTrue(
+        users.map(_.name) == List("Alice", "Bob")
+      )
+    },
+
+    test("filter then take should limit filtered results") {
+      for {
+        _ <- initDb
+        users <- query[User].filter(_.age >= 18).sortBy(_.age).take(1).execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Alice"  // youngest adult
+      )
+    },
+
+    test("filter then drop should skip filtered results") {
+      for {
+        _ <- initDb
+        users <- query[User].filter(_.age >= 18).sortBy(_.age).drop(1).execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Bob"  // Alice skipped
+      )
+    },
+
+    test("filter then distinct should return unique filtered results") {
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "David", 25, None)).execute  // Same age as Alice
+        users <- query[User].filter(_.age >= 18).distinct.execute
+      } yield assertTrue(
+        users.length == 3  // Alice, Bob, David (all distinct rows)
+      )
+    },
+
+    test("filter then count should count filtered records") {
+      for {
+        _ <- initDb
+        adultCount <- query[User].filter(_.age >= 18).count.execute
+      } yield assertTrue(adultCount == 2L)
+    },
+
+    test("filter then sum should sum filtered records") {
+      for {
+        _ <- initDb
+        adultAgeSum <- query[User].filter(_.age >= 18).sum(_.age).execute
+      } yield assertTrue(adultAgeSum == BigDecimal(55))  // 25 + 30 = 55
+    },
+
+    test("filter then avg should average filtered records") {
+      for {
+        _ <- initDb
+        adultAgeAvg <- query[User].filter(_.age >= 18).avg(_.age).execute
+      } yield assertTrue(adultAgeAvg == BigDecimal("27.5"))  // (25 + 30) / 2 = 27.5
+    },
+
+    test("filter then min should return minimum of filtered records") {
+      for {
+        _ <- initDb
+        minAdultAge <- query[User].filter(_.age >= 18).min(_.age).execute
+      } yield assertTrue(minAdultAge == 25)
+    },
+
+    test("filter then max should return maximum of filtered records") {
+      for {
+        _ <- initDb
+        maxAdultAge <- query[User].filter(_.age >= 18).max(_.age).execute
+      } yield assertTrue(maxAdultAge == 30)
+    },
+
+    test("filter then groupBy should group filtered records") {
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "David", 25, None)).execute  // Same age as Alice
+        grouped <- query[User].filter(_.age >= 18).groupBy(_.age).count
+      } yield assertTrue(
+        grouped.length == 2,  // ages 25 and 30
+        grouped.toMap == Map(25 -> 2L, 30 -> 1L)
+      )
+    },
+
+    // ========== MappedQuery Additional Tests ==========
+
+    test("map single field then execute should return projected results") {
+      for {
+        _ <- initDb
+        names <- query[User].map(_.name).execute
+      } yield assertTrue(
+        names.toSet == Set("Alice", "Bob", "Charlie")
+      )
+    },
+
+    test("map tuple then execute should return tuple results") {
+      for {
+        _ <- initDb
+        pairs <- query[User].map(u => (u.name, u.age)).execute
+      } yield assertTrue(
+        pairs.length == 3,
+        pairs.toSet == Set(("Alice", 25), ("Bob", 30), ("Charlie", 17))
+      )
+    },
+
+    test("filter then map single field should return filtered projected results") {
+      for {
+        _ <- initDb
+        names <- query[User].filter(_.age >= 18).map(_.name).execute
+      } yield assertTrue(
+        names.toSet == Set("Alice", "Bob")
+      )
+    },
+
+    test("filter then map tuple should return filtered tuple results") {
+      for {
+        _ <- initDb
+        pairs <- query[User].filter(_.age >= 18).map(u => (u.name, u.age)).execute
+      } yield assertTrue(
+        pairs.length == 2,
+        pairs.toSet == Set(("Alice", 25), ("Bob", 30))
+      )
+    },
+
+    test("map single field then take should limit projected results") {
+      for {
+        _ <- initDb
+        names <- query[User].map(_.name).take(2).execute
+      } yield assertTrue(
+        names.length == 2
+      )
+    },
+
+    test("map single field then drop should skip projected results") {
+      for {
+        _ <- initDb
+        names <- query[User].map(_.name).drop(1).execute
+      } yield assertTrue(
+        names.length == 2
+      )
+    },
+
+    // ========== SortedQuery Additional Tests ==========
+
+    test("sortBy then drop should skip sorted results") {
+      for {
+        _ <- initDb
+        users <- query[User].sortBy(_.name).drop(2).execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Charlie"  // Alice, Bob skipped
+      )
+    },
+
+    test("sortBy then take then drop should paginate") {
+      // Note: In SQL, LIMIT 2 OFFSET 1 means skip 1 then take 2
+      // So .take(2).drop(1) = LIMIT 2 OFFSET 1 = skip Charlie(17), return Alice(25) and Bob(30)
+      for {
+        _ <- initDb
+        users <- query[User].sortBy(_.age).take(2).drop(1).execute
+      } yield assertTrue(
+        users.length == 2,
+        users.map(_.name) == List("Alice", "Bob")
+      )
+    },
+
+    // ========== DistinctQuery Additional Tests ==========
+
+    test("TableQuery distinct then execute should work") {
+      for {
+        _ <- initDb
+        users <- query[User].distinct.execute
+      } yield assertTrue(
+        users.length == 3
+      )
+    },
+
+    test("TableQuery distinct then sortBy should order unique results") {
+      for {
+        _ <- initDb
+        users <- query[User].distinct.sortBy(_.age).execute
+      } yield assertTrue(
+        users.map(_.name) == List("Charlie", "Alice", "Bob")
+      )
+    },
+
+    test("TableQuery distinct then take should limit unique results") {
+      for {
+        _ <- initDb
+        users <- query[User].distinct.sortBy(_.age).take(2).execute
+      } yield assertTrue(
+        users.length == 2
+      )
+    },
+
+    test("TableQuery distinct then drop should skip unique results") {
+      for {
+        _ <- initDb
+        users <- query[User].distinct.sortBy(_.age).drop(1).execute
+      } yield assertTrue(
+        users.length == 2
+      )
+    },
+
+    // ========== Complex Chain Combinations ==========
+
+    test("filter then sortBy then take should chain correctly") {
+      for {
+        _ <- initDb
+        users <- query[User]
+          .filter(_.age >= 18)
+          .sortBy(_.name)
+          .take(1)
+          .execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Alice"
+      )
+    },
+
+    test("filter then sortBy then drop then take should paginate filtered results") {
+      // Note: In SQL, LIMIT n OFFSET m means skip m rows then take n rows
+      // Using existing data: Adults sorted by age: Alice(25), Bob(30)
+      // drop(1).take(1) = OFFSET 1 LIMIT 1 = skip Alice, return Bob
+      for {
+        _ <- initDb
+        users <- query[User]
+          .filter(_.age >= 18)
+          .sortBy(_.age)
+          .drop(1)
+          .take(1)
+          .execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Bob"  // Alice skipped
+      )
+    },
+
+    test("filter then map then take should work") {
+      for {
+        _ <- initDb
+        names <- query[User]
+          .filter(_.age >= 18)
+          .map(_.name)
+          .take(2)
+          .execute
+      } yield assertTrue(
+        names.length == 2
+      )
+    },
+
+    test("distinct then sortBy then take should work") {
+      for {
+        _ <- initDb
+        users <- query[User]
+          .distinct
+          .sortBy(_.age)
+          .take(2)
+          .execute
+      } yield assertTrue(
+        users.length == 2,
+        users.head.name == "Charlie"  // youngest
+      )
     }
   ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential
 }
