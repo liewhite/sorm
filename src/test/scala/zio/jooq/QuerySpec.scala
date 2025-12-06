@@ -4,7 +4,6 @@ import zio.*
 import zio.test.*
 import zio.test.Assertion.*
 import zio.test.TestAspect
-import org.jooq.SQLDialect
 import javax.sql.DataSource
 import org.h2.jdbcx.JdbcDataSource
 import java.sql.Connection
