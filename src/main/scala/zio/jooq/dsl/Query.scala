@@ -8,6 +8,7 @@ import zio.jooq.wrapper.JooqQuery
 import zio.jooq.`macro`.QueryMacro
 import zio.jooq.context.DbContext
 import zio.jooq.transaction.Transaction
+import zio.jooq.schema.{Migrator, MigrationResult, MigratorMacro, TableDef, SchemaDiff}
 
 /** Query Builder - carries dialect configuration, serves as query entry point */
 class Query(val dialect: SQLDialect) {
@@ -38,6 +39,52 @@ class Query(val dialect: SQLDialect) {
   /** Create DbContext layer for this dialect */
   def dbContextLayer: ZLayer[DataSource, Nothing, DbContext] =
     DbContext.layer(dialect)
+
+  // ========== Schema Migration Methods ==========
+
+  /** Internal migrator instance */
+  private lazy val migrator: Migrator = new Migrator(dialect)
+
+  /** Migrate a table based on case class definition
+    *
+    * Example:
+    * {{{
+    * val query = Query.h2
+    * query.migrate[User]  // Creates or updates USERS table
+    * }}}
+    */
+  inline def migrate[T <: Product]: ZIO[DataSource, SQLException, MigrationResult] =
+    ${ MigratorMacro.migrateImpl[T]('migrator) }
+
+  /** Preview migration DDL without executing
+    *
+    * Example:
+    * {{{
+    * val ddls = query.preview[User]
+    * ddls.foreach(println)
+    * }}}
+    */
+  inline def preview[T <: Product]: List[String] =
+    ${ MigratorMacro.previewImpl[T]('migrator) }
+
+  /** Generate CREATE TABLE DDL for a case class
+    *
+    * Example:
+    * {{{
+    * val ddl = query.createTableDDL[User]
+    * println(ddl)
+    * }}}
+    */
+  inline def createTableDDL[T <: Product]: String =
+    ${ MigratorMacro.createTableDDLImpl[T]('migrator) }
+
+  /** Read current table schema from database */
+  def readTableSchema(tableName: String): ZIO[DataSource, SQLException, Option[TableDef]] =
+    migrator.readTableSchema(tableName)
+
+  /** Execute DDL statements */
+  def executeDDL(ddls: List[String]): ZIO[DataSource, SQLException, Unit] =
+    migrator.executeDDL(ddls)
 }
 
 object Query {

@@ -17,7 +17,11 @@ case class MigrationResult(
   error: Option[String] = None
 )
 
-/** Schema Migrator - handles database schema migrations */
+/** Schema Migrator - handles database schema migrations
+  *
+  * @deprecated Use Query.migrate[T] instead. Example: `Query.h2.migrate[User]`
+  */
+@deprecated("Use Query.migrate[T] instead", "0.2.0")
 class Migrator(val dialect: SQLDialect) {
 
   /** Migrate a table based on case class definition - compile time macro entry */
@@ -196,6 +200,8 @@ class Migrator(val dialect: SQLDialect) {
   }
 }
 
+/** @deprecated Use Query instead. Example: `Query.h2.migrate[User]` */
+@deprecated("Use Query instead", "0.2.0")
 object Migrator {
   def apply(dialect: SQLDialect): Migrator = new Migrator(dialect)
 

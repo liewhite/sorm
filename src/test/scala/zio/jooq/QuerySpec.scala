@@ -12,7 +12,7 @@ import java.sql.Connection
 import zio.jooq.annotation.{table, column, autoIncrement, pk, index}
 import zio.jooq.codec.Decoder
 import zio.jooq.dsl.*
-import zio.jooq.schema.{Migrator, SchemaDiff, TableDef, ColumnDef, SqlType}
+import zio.jooq.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
 
 // Test entity with explicit annotations
 @table("USERS")
@@ -43,11 +43,8 @@ case class Article(
 
 object QuerySpec extends ZIOSpecDefault {
 
-  // Create Query Builder
+  // Create Query Builder (also provides migration methods)
   val query = Query.h2
-
-  // Create Migrator
-  val migrator = Migrator.h2
 
   // H2 DataSource layer
   val dataSourceLayer: ZLayer[Any, Nothing, DataSource] = ZLayer.succeed {
@@ -369,7 +366,7 @@ object QuerySpec extends ZIOSpecDefault {
     // ========== Schema Migration Tests ==========
 
     test("createTableDDL should generate correct DDL") {
-      val ddl = migrator.createTableDDL[Article]
+      val ddl = query.createTableDDL[Article]
       assertTrue(
         ddl.toUpperCase.contains("CREATE TABLE"),
         ddl.toUpperCase.contains("ARTICLES"),
@@ -396,10 +393,10 @@ object QuerySpec extends ZIOSpecDefault {
             } finally conn.close()
           }
         }
-        // Run migration
-        result <- migrator.migrate[Article]
+        // Run migration via Query
+        result <- query.migrate[Article]
         // Verify table was created
-        schema <- migrator.readTableSchema("ARTICLES")
+        schema <- query.readTableSchema("ARTICLES")
       } yield assertTrue(
         result.success,
         result.diffs.nonEmpty,
@@ -424,9 +421,9 @@ object QuerySpec extends ZIOSpecDefault {
           }
         }
         // First migration - creates table
-        result1 <- migrator.migrate[Article]
+        result1 <- query.migrate[Article]
         // Second migration - should find no changes
-        result2 <- migrator.migrate[Article]
+        result2 <- query.migrate[Article]
       } yield assertTrue(
         result1.success,
         result1.diffs.nonEmpty,
@@ -438,7 +435,7 @@ object QuerySpec extends ZIOSpecDefault {
     test("readTableSchema should return None for non-existing table") {
       for {
         _ <- initDb
-        schema <- migrator.readTableSchema("NON_EXISTING_TABLE_XYZ")
+        schema <- query.readTableSchema("NON_EXISTING_TABLE_XYZ")
       } yield assertTrue(schema.isEmpty)
     },
 
