@@ -7,6 +7,7 @@ import javax.sql.DataSource
 import java.sql.SQLException
 import scala.jdk.CollectionConverters.*
 import zio.jooq.codec.Decoder
+import zio.jooq.context.DbContext
 
 /** Query Wrapper - generated at compile time, carries dialect */
 final class JooqQuery[T](
@@ -27,25 +28,20 @@ final class JooqQuery[T](
     queryBuilder(dsl).getSQL(org.jooq.conf.ParamType.INLINED)
   }
 
-  /** Execute query - only needs DataSource */
-  def execute: ZIO[DataSource, SQLException, List[T]] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          val result = queryBuilder(dsl).fetch()
-          result.asScala.toList.zipWithIndex.map { case (r, _) =>
-            decoder.decode(r, 0)
-          }
-        } finally {
-          conn.close()
+  /** Execute query using DbContext - works in both normal and transactional mode */
+  def execute: ZIO[DbContext, SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        val result = queryBuilder(dsl).fetch()
+        result.asScala.toList.zipWithIndex.map { case (r, _) =>
+          decoder.decode(r, 0)
         }
-      }.refineToOrDie[SQLException]
+      }
     }
 
   /** Execute and return single record */
-  def executeSingle: ZIO[DataSource, SQLException, T] =
+  def executeSingle: ZIO[DbContext, SQLException, T] =
     execute.flatMap {
       case head :: Nil => ZIO.succeed(head)
       case Nil         => ZIO.fail(new SQLException("Expected single result but got none"))
@@ -53,22 +49,17 @@ final class JooqQuery[T](
     }
 
   /** Execute and return Option */
-  def executeOption: ZIO[DataSource, SQLException, Option[T]] =
+  def executeOption: ZIO[DbContext, SQLException, Option[T]] =
     execute.map(_.headOption)
 
   /** Execute aggregate query returning a single value */
-  def executeAggregate[R](aggQuery: DSLContext => ResultQuery[Record], resultDecoder: Decoder[R]): ZIO[DataSource, SQLException, R] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          val result = aggQuery(dsl).fetchOne()
-          resultDecoder.decode(result, 0)
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
+  def executeAggregate[R](aggQuery: DSLContext => ResultQuery[Record], resultDecoder: Decoder[R]): ZIO[DbContext, SQLException, R] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        val result = aggQuery(dsl).fetchOne()
+        resultDecoder.decode(result, 0)
+      }
     }
 
   /** Internal: Create new query with modified builder */

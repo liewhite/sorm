@@ -7,6 +7,7 @@ import javax.sql.DataSource
 import java.sql.SQLException
 import scala.jdk.CollectionConverters.*
 import zio.jooq.codec.Decoder
+import zio.jooq.context.DbContext
 
 /** Action Wrapper (Insert/Update/Delete) */
 final class JooqAction[T](
@@ -32,19 +33,14 @@ final class JooqAction[T](
     }
   }
 
-  /** Execute action, return affected row count */
-  def execute: ZIO[DataSource, SQLException, Long] =
+  /** Execute action using DbContext - works in both normal and transactional mode */
+  def execute: ZIO[DbContext, SQLException, Long] =
     if (isNoOp) ZIO.succeed(0L)
-    else ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          actionBuilder(dsl).execute().toLong
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
+    else ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        actionBuilder(dsl).execute().toLong
+      }
     }
 
   /** Internal access */
@@ -87,32 +83,22 @@ final class JooqActionReturning[T](
     actionBuilder(dsl).getSQL(org.jooq.conf.ParamType.INLINED)
   }
 
-  def execute: ZIO[DataSource, SQLException, T] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          val record = actionBuilder(dsl).fetchOne()
-          decoder.decode(record, 0)
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
+  def execute: ZIO[DbContext, SQLException, T] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        val record = actionBuilder(dsl).fetchOne()
+        decoder.decode(record, 0)
+      }
     }
 
-  def executeOption: ZIO[DataSource, SQLException, Option[T]] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          val record = actionBuilder(dsl).fetchOne()
-          Option(record).map(r => decoder.decode(r, 0))
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
+  def executeOption: ZIO[DbContext, SQLException, Option[T]] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        val record = actionBuilder(dsl).fetchOne()
+        Option(record).map(r => decoder.decode(r, 0))
+      }
     }
 }
 

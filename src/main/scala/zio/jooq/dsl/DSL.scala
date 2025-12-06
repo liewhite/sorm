@@ -3,6 +3,7 @@ package zio.jooq.dsl
 import zio.jooq.wrapper.{JooqQuery, JooqAction, JooqActionReturning, GroupedQuery}
 import zio.jooq.`macro`.{QueryMacro, ActionMacro, LiftMacro}
 import zio.jooq.codec.Decoder
+import zio.jooq.context.DbContext
 import zio.ZIO
 import javax.sql.DataSource
 import java.sql.SQLException
@@ -84,23 +85,23 @@ extension [T <: Product](inline q: JooqQuery[T]) {
   // ========== Aggregate Methods ==========
 
   /** Count all records */
-  inline def count: ZIO[DataSource, SQLException, Long] =
+  inline def count: ZIO[DbContext, SQLException, Long] =
     ${ QueryMacro.countImpl[T]('q) }
 
   /** Sum of a field */
-  inline def sum[R](inline f: T => R): ZIO[DataSource, SQLException, BigDecimal] =
+  inline def sum[R](inline f: T => R): ZIO[DbContext, SQLException, BigDecimal] =
     ${ QueryMacro.sumImpl[T, R]('q, 'f) }
 
   /** Average of a field */
-  inline def avg[R](inline f: T => R): ZIO[DataSource, SQLException, BigDecimal] =
+  inline def avg[R](inline f: T => R): ZIO[DbContext, SQLException, BigDecimal] =
     ${ QueryMacro.avgImpl[T, R]('q, 'f) }
 
   /** Minimum value of a field */
-  inline def min[R](inline f: T => R)(using Decoder[R]): ZIO[DataSource, SQLException, R] =
+  inline def min[R](inline f: T => R)(using Decoder[R]): ZIO[DbContext, SQLException, R] =
     ${ QueryMacro.minImpl[T, R]('q, 'f) }
 
   /** Maximum value of a field */
-  inline def max[R](inline f: T => R)(using Decoder[R]): ZIO[DataSource, SQLException, R] =
+  inline def max[R](inline f: T => R)(using Decoder[R]): ZIO[DbContext, SQLException, R] =
     ${ QueryMacro.maxImpl[T, R]('q, 'f) }
 
   /** Group by a field */

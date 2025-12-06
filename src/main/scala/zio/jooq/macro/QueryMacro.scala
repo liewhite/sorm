@@ -283,7 +283,7 @@ object QueryMacro {
   // ========== Aggregate Methods ==========
 
   /** Implement count - SELECT COUNT(*) FROM table */
-  def countImpl[T: Type](queryExpr: Expr[JooqQuery[T]])(using Quotes): Expr[zio.ZIO[javax.sql.DataSource, java.sql.SQLException, Long]] = {
+  def countImpl[T: Type](queryExpr: Expr[JooqQuery[T]])(using Quotes): Expr[zio.ZIO[zio.jooq.context.DbContext, java.sql.SQLException, Long]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -291,23 +291,16 @@ object QueryMacro {
     '{
       import org.jooq.impl.DSL
       import zio.*
-      import javax.sql.DataSource
+      import zio.jooq.context.DbContext
       import java.sql.SQLException
 
-      val q = $queryExpr
-      val dialect = q.getDialect
-      ZIO.serviceWithZIO[DataSource] { ds =>
-        ZIO.attemptBlocking {
-          val conn = ds.getConnection()
-          try {
-            val dsl = DSL.using(conn, dialect)
-            val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-            val result = dsl.selectCount().from(table).fetchOne()
-            result.value1().longValue()
-          } finally {
-            conn.close()
-          }
-        }.refineToOrDie[SQLException]
+      ZIO.serviceWithZIO[DbContext] { ctx =>
+        ctx.withConnection { conn =>
+          val dsl = DSL.using(conn, ctx.dialect)
+          val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+          val result = dsl.selectCount().from(table).fetchOne()
+          result.value1().longValue()
+        }
       }
     }
   }
@@ -344,7 +337,7 @@ object QueryMacro {
   def sumImpl[T: Type, R: Type](
     queryExpr: Expr[JooqQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[zio.ZIO[javax.sql.DataSource, java.sql.SQLException, BigDecimal]] = {
+  )(using Quotes): Expr[zio.ZIO[zio.jooq.context.DbContext, java.sql.SQLException, BigDecimal]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -353,25 +346,18 @@ object QueryMacro {
     '{
       import org.jooq.impl.DSL
       import zio.*
-      import javax.sql.DataSource
+      import zio.jooq.context.DbContext
       import java.sql.SQLException
 
-      val q = $queryExpr
-      val dialect = q.getDialect
-      ZIO.serviceWithZIO[DataSource] { ds =>
-        ZIO.attemptBlocking {
-          val conn = ds.getConnection()
-          try {
-            val dsl = DSL.using(conn, dialect)
-            val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-            // Use raw SQL expression for SUM to avoid type coercion issues
-            val sumExpr = DSL.field(s"SUM(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
-            val result = dsl.select(sumExpr).from(table).fetchOne()
-            Option(result.value1()).map(n => BigDecimal(n)).getOrElse(BigDecimal(0))
-          } finally {
-            conn.close()
-          }
-        }.refineToOrDie[SQLException]
+      ZIO.serviceWithZIO[DbContext] { ctx =>
+        ctx.withConnection { conn =>
+          val dsl = DSL.using(conn, ctx.dialect)
+          val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+          // Use raw SQL expression for SUM to avoid type coercion issues
+          val sumExpr = DSL.field(s"SUM(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+          val result = dsl.select(sumExpr).from(table).fetchOne()
+          Option(result.value1()).map(n => BigDecimal(n)).getOrElse(BigDecimal(0))
+        }
       }
     }
   }
@@ -380,7 +366,7 @@ object QueryMacro {
   def avgImpl[T: Type, R: Type](
     queryExpr: Expr[JooqQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[zio.ZIO[javax.sql.DataSource, java.sql.SQLException, BigDecimal]] = {
+  )(using Quotes): Expr[zio.ZIO[zio.jooq.context.DbContext, java.sql.SQLException, BigDecimal]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -389,25 +375,18 @@ object QueryMacro {
     '{
       import org.jooq.impl.DSL
       import zio.*
-      import javax.sql.DataSource
+      import zio.jooq.context.DbContext
       import java.sql.SQLException
 
-      val q = $queryExpr
-      val dialect = q.getDialect
-      ZIO.serviceWithZIO[DataSource] { ds =>
-        ZIO.attemptBlocking {
-          val conn = ds.getConnection()
-          try {
-            val dsl = DSL.using(conn, dialect)
-            val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-            // Use raw SQL expression for AVG to avoid type coercion issues
-            val avgExpr = DSL.field(s"AVG(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
-            val result = dsl.select(avgExpr).from(table).fetchOne()
-            Option(result.value1()).map(n => BigDecimal(n)).getOrElse(BigDecimal(0))
-          } finally {
-            conn.close()
-          }
-        }.refineToOrDie[SQLException]
+      ZIO.serviceWithZIO[DbContext] { ctx =>
+        ctx.withConnection { conn =>
+          val dsl = DSL.using(conn, ctx.dialect)
+          val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+          // Use raw SQL expression for AVG to avoid type coercion issues
+          val avgExpr = DSL.field(s"AVG(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+          val result = dsl.select(avgExpr).from(table).fetchOne()
+          Option(result.value1()).map(n => BigDecimal(n)).getOrElse(BigDecimal(0))
+        }
       }
     }
   }
@@ -416,7 +395,7 @@ object QueryMacro {
   def minImpl[T: Type, R: Type](
     queryExpr: Expr[JooqQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[zio.ZIO[javax.sql.DataSource, java.sql.SQLException, R]] = {
+  )(using Quotes): Expr[zio.ZIO[zio.jooq.context.DbContext, java.sql.SQLException, R]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -430,24 +409,17 @@ object QueryMacro {
     '{
       import org.jooq.impl.DSL
       import zio.*
-      import javax.sql.DataSource
+      import zio.jooq.context.DbContext
       import java.sql.SQLException
 
-      val q = $queryExpr
-      val dialect = q.getDialect
-      ZIO.serviceWithZIO[DataSource] { ds =>
-        ZIO.attemptBlocking {
-          val conn = ds.getConnection()
-          try {
-            val dsl = DSL.using(conn, dialect)
-            val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-            val result = dsl.select(DSL.min(field)).from(table).fetchOne()
-            $decoder.decode(result, 0)
-          } finally {
-            conn.close()
-          }
-        }.refineToOrDie[SQLException]
+      ZIO.serviceWithZIO[DbContext] { ctx =>
+        ctx.withConnection { conn =>
+          val dsl = DSL.using(conn, ctx.dialect)
+          val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+          val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+          val result = dsl.select(DSL.min(field)).from(table).fetchOne()
+          $decoder.decode(result, 0)
+        }
       }
     }
   }
@@ -456,7 +428,7 @@ object QueryMacro {
   def maxImpl[T: Type, R: Type](
     queryExpr: Expr[JooqQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[zio.ZIO[javax.sql.DataSource, java.sql.SQLException, R]] = {
+  )(using Quotes): Expr[zio.ZIO[zio.jooq.context.DbContext, java.sql.SQLException, R]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -470,24 +442,17 @@ object QueryMacro {
     '{
       import org.jooq.impl.DSL
       import zio.*
-      import javax.sql.DataSource
+      import zio.jooq.context.DbContext
       import java.sql.SQLException
 
-      val q = $queryExpr
-      val dialect = q.getDialect
-      ZIO.serviceWithZIO[DataSource] { ds =>
-        ZIO.attemptBlocking {
-          val conn = ds.getConnection()
-          try {
-            val dsl = DSL.using(conn, dialect)
-            val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-            val result = dsl.select(DSL.max(field)).from(table).fetchOne()
-            $decoder.decode(result, 0)
-          } finally {
-            conn.close()
-          }
-        }.refineToOrDie[SQLException]
+      ZIO.serviceWithZIO[DbContext] { ctx =>
+        ctx.withConnection { conn =>
+          val dsl = DSL.using(conn, ctx.dialect)
+          val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+          val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+          val result = dsl.select(DSL.max(field)).from(table).fetchOne()
+          $decoder.decode(result, 0)
+        }
       }
     }
   }

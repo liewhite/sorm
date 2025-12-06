@@ -7,6 +7,7 @@ import javax.sql.DataSource
 import java.sql.SQLException
 import scala.jdk.CollectionConverters.*
 import zio.jooq.codec.Decoder
+import zio.jooq.context.DbContext
 
 /** Grouped Query Wrapper - represents a GROUP BY query */
 final class GroupedQuery[T, K](
@@ -23,64 +24,59 @@ final class GroupedQuery[T, K](
     new GroupedQuery(tableName, groupFields, whereCondition, Some(condition), dialect, keyDecoder)
 
   /** Execute grouped COUNT(*) - returns List[(K, Long)] */
-  def count: ZIO[DataSource, SQLException, List[(K, Long)]] =
+  def count: ZIO[DbContext, SQLException, List[(K, Long)]] =
     executeGroupedAggregate[Long](DSL.count().as("cnt"))
 
   /** Execute grouped SUM - returns List[(K, R)] */
-  def sum[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DataSource, SQLException, List[(K, R)]] =
+  def sum[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DbContext, SQLException, List[(K, R)]] =
     executeGroupedAggregate[R](DSL.field(s"SUM($fieldName)", classOf[java.math.BigDecimal]).as("agg"))
 
   /** Execute grouped AVG - returns List[(K, BigDecimal)] */
-  def avg(fieldName: String): ZIO[DataSource, SQLException, List[(K, BigDecimal)]] =
+  def avg(fieldName: String): ZIO[DbContext, SQLException, List[(K, BigDecimal)]] =
     executeGroupedAggregate[BigDecimal](DSL.field(s"AVG($fieldName)", classOf[java.math.BigDecimal]).as("agg"))
 
   /** Execute grouped MIN - returns List[(K, R)] */
-  def min[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DataSource, SQLException, List[(K, R)]] =
+  def min[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DbContext, SQLException, List[(K, R)]] =
     executeGroupedAggregate[R](DSL.min(DSL.field(DSL.name(fieldName))).as("agg"))
 
   /** Execute grouped MAX - returns List[(K, R)] */
-  def max[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DataSource, SQLException, List[(K, R)]] =
+  def max[R](fieldName: String)(using decoder: Decoder[R]): ZIO[DbContext, SQLException, List[(K, R)]] =
     executeGroupedAggregate[R](DSL.max(DSL.field(DSL.name(fieldName))).as("agg"))
 
   /** Internal: Execute grouped aggregate query */
-  private def executeGroupedAggregate[R](aggField: org.jooq.Field[?])(using resultDecoder: Decoder[R]): ZIO[DataSource, SQLException, List[(K, R)]] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          val table = DSL.table(DSL.name(tableName))
-          val groupByFields = groupFields.map(n => DSL.field(DSL.name(n)))
+  private def executeGroupedAggregate[R](aggField: org.jooq.Field[?])(using resultDecoder: Decoder[R]): ZIO[DbContext, SQLException, List[(K, R)]] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val dsl = DSL.using(conn, ctx.dialect)
+        val table = DSL.table(DSL.name(tableName))
+        val groupByFields = groupFields.map(n => DSL.field(DSL.name(n)))
 
-          // Build select: groupFields + aggField
-          val selectFields = groupByFields :+ aggField
+        // Build select: groupFields + aggField
+        val selectFields = groupByFields :+ aggField
 
-          // Build query with optional WHERE and GROUP BY
-          val baseSelect = dsl.select(selectFields*).from(table)
-          val withWhere: org.jooq.SelectConditionStep[Record] = whereCondition match {
-            case Some(cond) => baseSelect.where(cond(dsl))
-            case None => baseSelect.where(DSL.trueCondition())
-          }
-
-          // Add GROUP BY using the SelectConditionStep
-          val withGroupBy = withWhere.groupBy(groupByFields*)
-
-          // Add optional HAVING
-          val finalQuery = havingCondition match {
-            case Some(cond) => withGroupBy.having(cond(dsl))
-            case None => withGroupBy
-          }
-
-          val result = finalQuery.fetch()
-          result.asScala.toList.map { r =>
-            val key = keyDecoder.decode(r, 0)
-            val value = resultDecoder.decode(r, groupFields.size)
-            (key, value)
-          }
-        } finally {
-          conn.close()
+        // Build query with optional WHERE and GROUP BY
+        val baseSelect = dsl.select(selectFields*).from(table)
+        val withWhere: org.jooq.SelectConditionStep[Record] = whereCondition match {
+          case Some(cond) => baseSelect.where(cond(dsl))
+          case None => baseSelect.where(DSL.trueCondition())
         }
-      }.refineToOrDie[SQLException]
+
+        // Add GROUP BY using the SelectConditionStep
+        val withGroupBy = withWhere.groupBy(groupByFields*)
+
+        // Add optional HAVING
+        val finalQuery = havingCondition match {
+          case Some(cond) => withGroupBy.having(cond(dsl))
+          case None => withGroupBy
+        }
+
+        val result = finalQuery.fetch()
+        result.asScala.toList.map { r =>
+          val key = keyDecoder.decode(r, 0)
+          val value = resultDecoder.decode(r, groupFields.size)
+          (key, value)
+        }
+      }
     }
 
   /** Get SQL string */

@@ -14,7 +14,8 @@ import zio.jooq.annotation.{table, column, autoIncrement, pk, index}
 import zio.jooq.codec.Decoder
 import zio.jooq.dsl.*
 import zio.jooq.schema.{Migrator, SchemaDiff, TableDef, ColumnDef, SqlType}
-import zio.jooq.transaction.{Transaction, executeIn}
+import zio.jooq.transaction.Transaction
+import zio.jooq.context.DbContext
 
 // Test entity with explicit annotations
 @table("USERS")
@@ -423,11 +424,11 @@ object QuerySpec extends ZIOSpecDefault {
     test("transaction should commit on success") {
       for {
         _ <- initDb
-        // Insert in transaction
-        _ <- Transaction.run(SQLDialect.H2) { ctx =>
+        // Insert in transaction - no ctx needed, just use execute directly
+        _ <- Transaction.h2 {
           for {
-            _ <- query[Product].insert(Product(0, "TxProduct1", BigDecimal("10.00"))).executeIn(ctx)
-            _ <- query[Product].insert(Product(0, "TxProduct2", BigDecimal("20.00"))).executeIn(ctx)
+            _ <- query[Product].insert(Product(0, "TxProduct1", BigDecimal("10.00"))).execute
+            _ <- query[Product].insert(Product(0, "TxProduct2", BigDecimal("20.00"))).execute
           } yield ()
         }
         // Verify inserts persisted
@@ -444,9 +445,9 @@ object QuerySpec extends ZIOSpecDefault {
         // Insert one product first
         _ <- query[Product].insert(Product(0, "PreExisting", BigDecimal("5.00"))).execute
         // Try a transaction that will fail
-        _ <- Transaction.run(SQLDialect.H2) { ctx =>
+        _ <- Transaction.h2 {
           for {
-            _ <- query[Product].insert(Product(0, "TxWillFail", BigDecimal("15.00"))).executeIn(ctx)
+            _ <- query[Product].insert(Product(0, "TxWillFail", BigDecimal("15.00"))).execute
             // Force failure
             _ <- ZIO.fail(new java.sql.SQLException("Intentional failure"))
           } yield ()
@@ -462,17 +463,17 @@ object QuerySpec extends ZIOSpecDefault {
     test("savepoint should allow partial rollback") {
       for {
         _ <- initDb
-        result <- Transaction.run(SQLDialect.H2) { ctx =>
+        _ <- Transaction.h2 {
           for {
-            _ <- query[Product].insert(Product(0, "Committed", BigDecimal("10.00"))).executeIn(ctx)
+            _ <- query[Product].insert(Product(0, "Committed", BigDecimal("10.00"))).execute
             // Create savepoint, insert, then rollback to savepoint
-            _ <- Transaction.withSavepoint(ctx, "sp1") {
+            _ <- Transaction.withSavepoint("sp1") {
               for {
-                _ <- query[Product].insert(Product(0, "WillRollback", BigDecimal("20.00"))).executeIn(ctx)
+                _ <- query[Product].insert(Product(0, "WillRollback", BigDecimal("20.00"))).execute
                 _ <- ZIO.fail(new java.sql.SQLException("Rollback to savepoint"))
               } yield ()
             }.ignore
-            _ <- query[Product].insert(Product(0, "AfterSavepoint", BigDecimal("30.00"))).executeIn(ctx)
+            _ <- query[Product].insert(Product(0, "AfterSavepoint", BigDecimal("30.00"))).execute
           } yield ()
         }
         products <- query[Product].execute
@@ -481,5 +482,5 @@ object QuerySpec extends ZIOSpecDefault {
         products.map(_.name).toSet == Set("Committed", "AfterSavepoint")
       )
     }
-  ).provide(dataSourceLayer) @@ TestAspect.sequential
+  ).provide(dataSourceLayer, DbContext.h2) @@ TestAspect.sequential
 }
