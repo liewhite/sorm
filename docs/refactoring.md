@@ -59,7 +59,7 @@ import SchemaReader.readSchema
 
 ### 问题 3: Migrator 独立于 Query 体系 ✅ 已修复
 
-**位置**: `Migrator.scala`, `Query.scala`
+**位置**: `Query.scala`, `schema/SchemaOps.scala`, `schema/Migrator.scala`
 
 **原问题**:
 ```scala
@@ -68,21 +68,32 @@ val query = Query.h2       // 查询用
 val migrator = Migrator.h2 // 迁移用 - 重复配置
 ```
 
-**已修复**: Migrator 功能已整合到 Query 类中，通过 `query.migrate[T]` 访问。
+**已修复**: Migrator 已彻底重构：
+- `Migrator` 类已删除
+- 运行时逻辑移至内部 `SchemaOps` 对象
+- 宏重命名为 `SchemaMacro`，直接接受 `SQLDialect`
+- Query 直接调用 `SchemaOps` 和 `SchemaMacro`
+
+**新架构**:
+```
+Query.migrate[T]
+    ↓ inline macro
+SchemaMacro.migrateImpl[T](dialect)
+    ↓ 生成代码调用
+SchemaOps.executeMigration(dialect, tableDef)
+```
 
 **新 API**:
 ```scala
 val query = Query.h2
 
-// 迁移
-query.migrate[User]          // 执行迁移
-query.preview[User]          // 预览 DDL
-query.createTableDDL[User]   // 获取 CREATE TABLE DDL
+// 迁移 - 统一通过 Query 访问
+query.migrate[User]            // 执行迁移
+query.preview[User]            // 预览 DDL
+query.createTableDDL[User]     // 获取 CREATE TABLE DDL
 query.readTableSchema("users") // 读取当前表结构
-query.executeDDL(ddls)       // 执行 DDL 语句
+query.executeDDL(ddls)         // 执行 DDL 语句
 ```
-
-**注意**: `Migrator` 类已标记为 `@deprecated`，建议使用 `Query` 的方法。
 
 ---
 

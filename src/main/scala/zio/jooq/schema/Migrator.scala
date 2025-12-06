@@ -1,8 +1,7 @@
 package zio.jooq.schema
 
 import scala.quoted.*
-import org.jooq.{DSLContext, SQLDialect}
-import org.jooq.impl.DSL
+import org.jooq.SQLDialect
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
@@ -17,238 +16,43 @@ case class MigrationResult(
   error: Option[String] = None
 )
 
-/** Schema Migrator - handles database schema migrations
-  *
-  * @deprecated Use Query.migrate[T] instead. Example: `Query.h2.migrate[User]`
-  */
-@deprecated("Use Query.migrate[T] instead", "0.2.0")
-class Migrator(val dialect: SQLDialect) {
-
-  /** Migrate a table based on case class definition - compile time macro entry */
-  inline def migrate[T <: Product]: ZIO[DataSource, SQLException, MigrationResult] =
-    ${ MigratorMacro.migrateImpl[T]('this) }
-
-  /** Preview migration DDL without executing */
-  inline def preview[T <: Product]: List[String] =
-    ${ MigratorMacro.previewImpl[T]('this) }
-
-  /** Generate CREATE TABLE DDL for a case class */
-  inline def createTableDDL[T <: Product]: String =
-    ${ MigratorMacro.createTableDDLImpl[T]('this) }
-
-  /** Read current table schema from database */
-  def readTableSchema(tableName: String): ZIO[DataSource, SQLException, Option[TableDef]] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val metaData = conn.getMetaData
-          val catalog = conn.getCatalog
-          val schemaPattern = dialect match {
-            case SQLDialect.POSTGRES => "public"
-            case _ => null
-          }
-
-          // Check if table exists - try both original and uppercase
-          var tableExists = false
-          val tables = metaData.getTables(catalog, schemaPattern, tableName, Array("TABLE"))
-          if (tables.next()) {
-            tableExists = true
-          }
-          tables.close()
-
-          if (!tableExists) {
-            val tablesUpper = metaData.getTables(catalog, schemaPattern, tableName.toUpperCase, Array("TABLE"))
-            if (tablesUpper.next()) {
-              tableExists = true
-            }
-            tablesUpper.close()
-          }
-
-          if (!tableExists) {
-            None
-          } else {
-            val actualTableName = tableName
-
-            // Read columns
-            val columnsRs = metaData.getColumns(catalog, schemaPattern, actualTableName, null)
-            var columns = List.empty[ColumnDef]
-            while (columnsRs.next()) {
-              val colName = columnsRs.getString("COLUMN_NAME")
-              val typeName = columnsRs.getString("TYPE_NAME")
-              val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
-              val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
-              val defaultVal = Option(columnsRs.getString("COLUMN_DEF"))
-
-              columns = columns :+ ColumnDef(
-                name = colName,
-                sqlType = SqlType.parse(typeName),
-                nullable = nullable,
-                autoIncrement = autoInc,
-                defaultValue = defaultVal
-              )
-            }
-            columnsRs.close()
-
-            // If no columns found, try uppercase table name
-            if (columns.isEmpty) {
-              val columnsRsUpper = metaData.getColumns(catalog, schemaPattern, actualTableName.toUpperCase, null)
-              while (columnsRsUpper.next()) {
-                val colName = columnsRsUpper.getString("COLUMN_NAME")
-                val typeName = columnsRsUpper.getString("TYPE_NAME")
-                val nullable = columnsRsUpper.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
-                val autoInc = columnsRsUpper.getString("IS_AUTOINCREMENT") == "YES"
-                val defaultVal = Option(columnsRsUpper.getString("COLUMN_DEF"))
-
-                columns = columns :+ ColumnDef(
-                  name = colName,
-                  sqlType = SqlType.parse(typeName),
-                  nullable = nullable,
-                  autoIncrement = autoInc,
-                  defaultValue = defaultVal
-                )
-              }
-              columnsRsUpper.close()
-            }
-
-            if (columns.isEmpty) {
-              None
-            } else {
-              // Read primary key
-              val pkRs = metaData.getPrimaryKeys(catalog, schemaPattern, actualTableName)
-              var pkColumns = List.empty[(String, Int)]
-              while (pkRs.next()) {
-                val colName = pkRs.getString("COLUMN_NAME")
-                val keySeq = pkRs.getInt("KEY_SEQ")
-                pkColumns = pkColumns :+ (colName, keySeq)
-              }
-              pkRs.close()
-
-              // Also try uppercase
-              if (pkColumns.isEmpty) {
-                val pkRsUpper = metaData.getPrimaryKeys(catalog, schemaPattern, actualTableName.toUpperCase)
-                while (pkRsUpper.next()) {
-                  val colName = pkRsUpper.getString("COLUMN_NAME")
-                  val keySeq = pkRsUpper.getInt("KEY_SEQ")
-                  pkColumns = pkColumns :+ (colName, keySeq)
-                }
-                pkRsUpper.close()
-              }
-
-              val primaryKey = if pkColumns.nonEmpty then
-                Some(pkColumns.sortBy(_._2).map(_._1))
-              else None
-
-              // Read indexes
-              val idxRs = metaData.getIndexInfo(catalog, schemaPattern, actualTableName, false, false)
-              var indexMap = Map.empty[String, (Boolean, List[(String, Int)])]
-              while (idxRs.next()) {
-                val idxName = Option(idxRs.getString("INDEX_NAME")).getOrElse("")
-                if (idxName.nonEmpty && !idxName.toUpperCase.contains("PRIMARY")) {
-                  val unique = !idxRs.getBoolean("NON_UNIQUE")
-                  val colName = idxRs.getString("COLUMN_NAME")
-                  val ordinal = idxRs.getInt("ORDINAL_POSITION")
-                  val existing = indexMap.getOrElse(idxName, (unique, List.empty))
-                  indexMap = indexMap + (idxName -> (unique, existing._2 :+ (colName, ordinal)))
-                }
-              }
-              idxRs.close()
-
-              val indexes = indexMap.map { case (name, (unique, cols)) =>
-                IndexDef(name, cols.sortBy(_._2).map(_._1), unique)
-              }.toList
-
-              Some(TableDef(actualTableName, columns, primaryKey, indexes))
-            }
-          }
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
-    }
-
-  /** Execute DDL statements */
-  def executeDDL(ddls: List[String]): ZIO[DataSource, SQLException, Unit] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val dsl = DSL.using(conn, dialect)
-          ddls.foreach { ddl =>
-            dsl.execute(ddl)
-          }
-        } finally {
-          conn.close()
-        }
-      }.refineToOrDie[SQLException]
-    }
-
-  /** Execute migration with a given expected schema */
-  def executeMigration(expected: TableDef): ZIO[DataSource, SQLException, MigrationResult] = {
-    for {
-      actual <- readTableSchema(expected.name)
-      diffs = SchemaDiff.compare(expected, actual)
-      ddls = diffs.map(_.toSql(dialect))
-      result <- if ddls.isEmpty then
-        ZIO.succeed(MigrationResult(expected.name, diffs, ddls, true))
-      else
-        executeDDL(ddls).as(MigrationResult(expected.name, diffs, ddls, true))
-          .catchAll { e =>
-            ZIO.succeed(MigrationResult(expected.name, diffs, ddls, false, Some(e.getMessage)))
-          }
-    } yield result
-  }
-}
-
-/** @deprecated Use Query instead. Example: `Query.h2.migrate[User]` */
-@deprecated("Use Query instead", "0.2.0")
-object Migrator {
-  def apply(dialect: SQLDialect): Migrator = new Migrator(dialect)
-
-  val postgres: Migrator = Migrator(SQLDialect.POSTGRES)
-  val mysql: Migrator = Migrator(SQLDialect.MYSQL)
-  val h2: Migrator = Migrator(SQLDialect.H2)
-  val sqlite: Migrator = Migrator(SQLDialect.SQLITE)
-}
-
-/** Macro implementations for Migrator */
-object MigratorMacro {
+/** Macro implementations for schema operations */
+object SchemaMacro {
   import zio.jooq.`macro`.SchemaReader
 
-  def migrateImpl[T <: Product: Type](migratorExpr: Expr[Migrator])(using Quotes): Expr[ZIO[DataSource, SQLException, MigrationResult]] = {
+  def migrateImpl[T <: Product: Type](dialectExpr: Expr[SQLDialect])(using Quotes): Expr[ZIO[DataSource, SQLException, MigrationResult]] = {
     import quotes.reflect.*
 
     val tableDef = buildTableDefExpr[T]
 
     '{
-      val migrator = $migratorExpr
+      val dialect = $dialectExpr
       val expected = $tableDef
-      migrator.executeMigration(expected)
+      SchemaOps.executeMigration(dialect, expected)
     }
   }
 
-  def previewImpl[T <: Product: Type](migratorExpr: Expr[Migrator])(using Quotes): Expr[List[String]] = {
+  def previewImpl[T <: Product: Type](dialectExpr: Expr[SQLDialect])(using Quotes): Expr[List[String]] = {
     import quotes.reflect.*
 
     val tableDefExpr = buildTableDefExpr[T]
 
     '{
-      val migrator = $migratorExpr
+      val dialect = $dialectExpr
       val expected = $tableDefExpr
-      // For preview, we generate CREATE TABLE DDL directly
-      List(SchemaDiff.CreateTable(expected).toSql(migrator.dialect))
+      List(SchemaDiff.CreateTable(expected).toSql(dialect))
     }
   }
 
-  def createTableDDLImpl[T <: Product: Type](migratorExpr: Expr[Migrator])(using Quotes): Expr[String] = {
+  def createTableDDLImpl[T <: Product: Type](dialectExpr: Expr[SQLDialect])(using Quotes): Expr[String] = {
     import quotes.reflect.*
 
     val tableDefExpr = buildTableDefExpr[T]
 
     '{
-      val migrator = $migratorExpr
+      val dialect = $dialectExpr
       val tblDef = $tableDefExpr
-      SchemaDiff.CreateTable(tblDef).toSql(migrator.dialect)
+      SchemaDiff.CreateTable(tblDef).toSql(dialect)
     }
   }
 

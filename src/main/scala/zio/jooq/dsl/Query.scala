@@ -8,7 +8,7 @@ import zio.jooq.wrapper.JooqQuery
 import zio.jooq.`macro`.QueryMacro
 import zio.jooq.context.DbContext
 import zio.jooq.transaction.Transaction
-import zio.jooq.schema.{Migrator, MigrationResult, MigratorMacro, TableDef, SchemaDiff}
+import zio.jooq.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
 
 /** Query Builder - carries dialect configuration, serves as query entry point */
 class Query(val dialect: SQLDialect) {
@@ -42,9 +42,6 @@ class Query(val dialect: SQLDialect) {
 
   // ========== Schema Migration Methods ==========
 
-  /** Internal migrator instance */
-  private lazy val migrator: Migrator = new Migrator(dialect)
-
   /** Migrate a table based on case class definition
     *
     * Example:
@@ -54,7 +51,7 @@ class Query(val dialect: SQLDialect) {
     * }}}
     */
   inline def migrate[T <: Product]: ZIO[DataSource, SQLException, MigrationResult] =
-    ${ MigratorMacro.migrateImpl[T]('migrator) }
+    ${ SchemaMacro.migrateImpl[T]('dialect) }
 
   /** Preview migration DDL without executing
     *
@@ -65,7 +62,7 @@ class Query(val dialect: SQLDialect) {
     * }}}
     */
   inline def preview[T <: Product]: List[String] =
-    ${ MigratorMacro.previewImpl[T]('migrator) }
+    ${ SchemaMacro.previewImpl[T]('dialect) }
 
   /** Generate CREATE TABLE DDL for a case class
     *
@@ -76,15 +73,15 @@ class Query(val dialect: SQLDialect) {
     * }}}
     */
   inline def createTableDDL[T <: Product]: String =
-    ${ MigratorMacro.createTableDDLImpl[T]('migrator) }
+    ${ SchemaMacro.createTableDDLImpl[T]('dialect) }
 
   /** Read current table schema from database */
   def readTableSchema(tableName: String): ZIO[DataSource, SQLException, Option[TableDef]] =
-    migrator.readTableSchema(tableName)
+    SchemaOps.readTableSchema(dialect, tableName)
 
   /** Execute DDL statements */
   def executeDDL(ddls: List[String]): ZIO[DataSource, SQLException, Unit] =
-    migrator.executeDDL(ddls)
+    SchemaOps.executeDDL(dialect, ddls)
 }
 
 object Query {
