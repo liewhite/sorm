@@ -1,6 +1,6 @@
 package zio.jooq.wrapper
 
-import org.jooq.{DSLContext, Query => JooqBaseQuery, Record, ResultQuery, SQLDialect}
+import org.jooq.{DSLContext, Query => JooqBaseQuery, Record, ResultQuery, SQLDialect, InsertReturningStep}
 import org.jooq.impl.DSL
 import zio.*
 import javax.sql.DataSource
@@ -14,7 +14,9 @@ final class JooqAction[T](
   private[jooq] val actionBuilder: DSLContext => JooqBaseQuery,
   private[jooq] val dialect: SQLDialect,
   private[jooq] val tableName: String,
-  private[jooq] val isNoOp: Boolean = false
+  private[jooq] val isNoOp: Boolean = false,
+  // For insert actions, store the builder that returns InsertReturningStep for chaining .returning()
+  private[jooq] val insertReturningBuilder: Option[DSLContext => InsertReturningStep[Record]] = None
 ) {
 
   def sql: String = {

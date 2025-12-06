@@ -31,7 +31,7 @@ object QueryMacro {
         val fields = ${ Expr.ofList(columnNames.map(n => '{ DSL.field(DSL.name(${ Expr(n) })) })) }
         dsl.select(fields*).from(tbl).asInstanceOf[ResultQuery[Record]]
       }
-      new JooqQuery[T](queryBuilder, $decoder, dialect)
+      new JooqQuery[T](queryBuilder, $decoder, dialect, ${ Expr(tableName) }, None)
     }
   }
 
@@ -60,7 +60,8 @@ object QueryMacro {
             baseQuery
         }
       }
-      new JooqQuery[T](newBuilder, q.getDecoder, q.getDialect)
+      // Use withCondition to properly store the condition for update/delete
+      q.withCondition(newBuilder, $conditionBuilder)
     }
   }
 

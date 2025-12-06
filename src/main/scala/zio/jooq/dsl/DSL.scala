@@ -146,8 +146,15 @@ extension [T <: Product](inline q: JooqQuery[T]) {
   inline def upsertAll[K](inline values: Iterable[T])(inline conflictKeys: T => K)(inline updateFields: (T => Any)*): JooqAction[T] =
     ${ ActionMacro.upsertAllImpl[T, K]('q, 'values, 'conflictKeys, 'updateFields) }
 
-  /** Update records matching the query */
-  inline def update(inline f: T => (Any, Any)): JooqAction[T] =
+  /** Update records matching the query using copy syntax
+    *
+    * Example:
+    * {{{
+    * query[User].filter(_.id == 1).update(u => u.copy(name = "newName", age = 30))
+    * // => UPDATE users SET name = 'newName', age = 30 WHERE id = 1
+    * }}}
+    */
+  inline def update(inline f: T => T): JooqAction[T] =
     ${ ActionMacro.updateImpl[T]('q, 'f) }
 
   /** Delete records matching the query */

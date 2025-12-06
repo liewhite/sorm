@@ -215,6 +215,94 @@ object QuerySpec extends ZIOSpecDefault {
       } yield assertTrue(maybeUser.isEmpty)
     },
 
+    // ========== Basic CRUD Tests ==========
+
+    test("insert should add a new record") {
+      for {
+        _ <- initDb
+        _ <- query[Product].insert(Product(0, "NewProduct", BigDecimal("99.99"))).execute
+        products <- query[Product].execute
+      } yield assertTrue(
+        products.length == 1,
+        products.head.name == "NewProduct",
+        products.head.price == BigDecimal("99.99")
+      )
+    },
+
+    test("insert with returningGenerated should return auto-generated id") {
+      for {
+        _ <- initDb
+        generatedId <- query[Product].insert(Product(0, "WithId", BigDecimal("50.00")))
+          .returningGenerated(_.id)
+          .execute
+        product <- query[Product].filter(_.id == generatedId).executeSingle
+      } yield assertTrue(
+        generatedId > 0L,
+        product.name == "WithId"
+      )
+    },
+
+    test("update should modify existing records using copy syntax") {
+      for {
+        _ <- initDb
+        // Update Alice's age from 25 to 26 using copy syntax
+        updateCount <- query[User].filter(_.name == "Alice").update(u => u.copy(age = 26)).execute
+        updated <- query[User].filter(_.name == "Alice").executeSingle
+      } yield assertTrue(
+        updateCount == 1L,
+        updated.age == 26
+      )
+    },
+
+    test("update should support multiple fields with copy syntax") {
+      for {
+        _ <- initDb
+        // Update Alice's name and age together
+        updateCount <- query[User].filter(_.name == "Alice").update(u => u.copy(name = "Alice2", age = 26)).execute
+        updated <- query[User].filter(_.name == "Alice2").executeSingle
+      } yield assertTrue(
+        updateCount == 1L,
+        updated.name == "Alice2",
+        updated.age == 26
+      )
+    },
+
+    test("update without filter should update all records") {
+      for {
+        _ <- initDb
+        // Update all users' age to 100
+        updateCount <- query[User].update(u => u.copy(age = 100)).execute
+        users <- query[User].execute
+      } yield assertTrue(
+        updateCount == 3L,
+        users.forall(_.age == 100)
+      )
+    },
+
+    test("delete should remove matching records") {
+      for {
+        _ <- initDb
+        // Delete Charlie (age 17)
+        deleteCount <- query[User].filter(_.age < 18).delete.execute
+        remaining <- query[User].execute
+      } yield assertTrue(
+        deleteCount == 1L,
+        remaining.length == 2,
+        !remaining.exists(_.name == "Charlie")
+      )
+    },
+
+    test("delete without filter should remove all records") {
+      for {
+        _ <- initDb
+        deleteCount <- query[User].delete.execute
+        remaining <- query[User].execute
+      } yield assertTrue(
+        deleteCount == 3L,
+        remaining.isEmpty
+      )
+    },
+
     // ========== Batch Operations Tests ==========
 
     test("insertAll should generate single SQL with multiple VALUES") {

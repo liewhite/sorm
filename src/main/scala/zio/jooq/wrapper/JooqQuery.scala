@@ -9,11 +9,15 @@ import scala.jdk.CollectionConverters.*
 import zio.jooq.codec.Decoder
 import zio.jooq.context.DbContext
 
+import org.jooq.Condition
+
 /** Query Wrapper - generated at compile time, carries dialect */
 final class JooqQuery[T](
   private[jooq] val queryBuilder: DSLContext => ResultQuery[Record],
   private[jooq] val decoder: Decoder[T],
-  private[jooq] val dialect: SQLDialect
+  private[jooq] val dialect: SQLDialect,
+  private[jooq] val tableName: String = "",
+  private[jooq] val whereCondition: Option[DSLContext => Condition] = None
 ) {
 
   /** Get SQL string - pure function, no parameters needed */
@@ -67,7 +71,19 @@ final class JooqQuery[T](
     newBuilder: DSLContext => ResultQuery[Record],
     newDecoder: Decoder[R]
   ): JooqQuery[R] =
-    new JooqQuery[R](newBuilder, newDecoder, dialect)
+    new JooqQuery[R](newBuilder, newDecoder, dialect, tableName, whereCondition)
+
+  /** Internal: Create new query with added where condition */
+  private[jooq] def withCondition(
+    newBuilder: DSLContext => ResultQuery[Record],
+    condition: DSLContext => Condition
+  ): JooqQuery[T] = {
+    val combinedCondition: DSLContext => Condition = whereCondition match {
+      case Some(existing) => dsl => existing(dsl).and(condition(dsl))
+      case None => condition
+    }
+    new JooqQuery[T](newBuilder, decoder, dialect, tableName, Some(combinedCondition))
+  }
 
   /** Internal: Access the underlying query builder */
   private[jooq] def getQueryBuilder: DSLContext => ResultQuery[Record] = queryBuilder
@@ -77,6 +93,12 @@ final class JooqQuery[T](
 
   /** Internal: Access the dialect */
   private[jooq] def getDialect: SQLDialect = dialect
+
+  /** Internal: Access the table name */
+  private[jooq] def getTableName: String = tableName
+
+  /** Internal: Access the where condition */
+  private[jooq] def getWhereCondition: Option[DSLContext => Condition] = whereCondition
 }
 
 object JooqQuery {
@@ -85,6 +107,8 @@ object JooqQuery {
   def apply[T](
     queryBuilder: DSLContext => ResultQuery[Record],
     decoder: Decoder[T],
-    dialect: SQLDialect
-  ): JooqQuery[T] = new JooqQuery(queryBuilder, decoder, dialect)
+    dialect: SQLDialect,
+    tableName: String = "",
+    whereCondition: Option[DSLContext => Condition] = None
+  ): JooqQuery[T] = new JooqQuery(queryBuilder, decoder, dialect, tableName, whereCondition)
 }

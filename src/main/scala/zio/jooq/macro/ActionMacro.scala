@@ -293,28 +293,212 @@ object ActionMacro {
     }
   }
 
-  /** Implement update */
+  /** Implement update using copy syntax
+    *
+    * Parses expressions like: u => u.copy(name = "newName", age = 30)
+    * Generates: UPDATE table SET name = 'newName', age = 30 WHERE ...
+    */
   def updateImpl[T <: Product: Type](
     queryExpr: Expr[JooqQuery[T]],
-    assignmentExpr: Expr[T => (Any, Any)]
+    copyExpr: Expr[T => T]
   )(using Quotes): Expr[JooqAction[T]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
     val tableName = schema.tableName
 
-    // Parse the assignment expression
-    val (fieldName, valueExpr) = parseAssignment[T](assignmentExpr, schema)
+    // Parse the copy expression to extract field assignments
+    val assignments = parseCopyAssignments[T](copyExpr, schema)
+
+    if (assignments.isEmpty) {
+      report.errorAndAbort("update requires at least one field assignment in copy()")
+    }
 
     '{
       val q = $queryExpr
       val actionBuilder = (dsl: DSLContext) => {
         val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
-        dsl.update(tbl)
-           .set(DSL.field(DSL.name(${ Expr(fieldName) })), $valueExpr)
-           .asInstanceOf[JooqBaseQuery]
+        ${
+          // Generate chained .set() calls
+          val setExprs: List[Expr[(String, Any)]] = assignments.map { case (dbName, valueExpr) =>
+            '{ (${ Expr(dbName) }, $valueExpr) }
+          }
+
+          '{
+            val fieldsAndValues = ${ Expr.ofList(setExprs) }
+            var updateStep: org.jooq.UpdateSetMoreStep[org.jooq.Record] = null
+            fieldsAndValues.foreach { case (fieldName, fieldValue) =>
+              val field: Field[Object] = DSL.field(DSL.name(fieldName))
+              if (updateStep == null) {
+                updateStep = dsl.update(tbl).set[Object](field, fieldValue.asInstanceOf[Object])
+              } else {
+                updateStep = updateStep.set[Object](field, fieldValue.asInstanceOf[Object])
+              }
+            }
+            // Apply WHERE condition if present
+            q.getWhereCondition match {
+              case Some(condBuilder) => updateStep.where(condBuilder(dsl)).asInstanceOf[JooqBaseQuery]
+              case None => updateStep.asInstanceOf[JooqBaseQuery]
+            }
+          }
+        }
       }
       JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
+    }
+  }
+
+  /** Parse copy() expression and extract field assignments
+    *
+    * Parses: u => u.copy(name = "value", age = 30)
+    * Returns: List((db_column_name, valueExpr), ...)
+    */
+  private def parseCopyAssignments[T: Type](
+    expr: Expr[T => T],
+    schema: TableSchemaInfo
+  )(using Quotes): List[(String, Expr[Any])] = {
+    import quotes.reflect.*
+
+    // Helper to unwrap Inlined nodes
+    def unwrap(term: Term): Term = term match {
+      case Inlined(_, _, inner) => unwrap(inner)
+      case other => other
+    }
+
+    // Helper to extract lambda parameter and body
+    def extractLambda(term: Term): Option[(String, Term)] = term match {
+      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
+        Some((valDef.name, body))
+      case Block(_, Lambda(List(valDef: ValDef), body)) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case Lambda(List(valDef: ValDef), body) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case _ => None
+    }
+
+    val unwrapped = unwrap(expr.asTerm)
+    extractLambda(unwrapped) match {
+      case Some((paramName, body)) =>
+        parseCopyBody(body, paramName, schema)
+      case None =>
+        report.errorAndAbort(s"Cannot parse update expression: ${expr.asTerm.show}")
+    }
+  }
+
+  /** Parse copy method body and extract named arguments */
+  private def parseCopyBody(using Quotes)(
+    body: quotes.reflect.Term,
+    paramName: String,
+    schema: TableSchemaInfo
+  ): List[(String, Expr[Any])] = {
+    import quotes.reflect.*
+
+    body match {
+      // Standard copy call: x.copy(field1 = val1, field2 = val2)
+      case Apply(Select(Ident(name), "copy"), args) if name == paramName =>
+        extractNamedArgs(args, schema)
+
+      // Copy with default args: x.copy$default$N applied
+      case Apply(Apply(TypeApply(Select(Ident(name), "copy"), _), args), _) if name == paramName =>
+        extractNamedArgs(args, schema)
+
+      case Apply(Apply(Select(Ident(name), "copy"), args), _) if name == paramName =>
+        extractNamedArgs(args, schema)
+
+      // Handle inlined copy
+      case Inlined(_, _, inner) =>
+        parseCopyBody(inner, paramName, schema)
+
+      case _ =>
+        report.errorAndAbort(
+          s"update expects copy syntax like: u => u.copy(field = value). Got: ${body.show}"
+        )
+    }
+  }
+
+  /** Extract named arguments from copy() call */
+  private def extractNamedArgs(using Quotes)(
+    args: List[quotes.reflect.Term],
+    schema: TableSchemaInfo
+  ): List[(String, Expr[Any])] = {
+    import quotes.reflect.*
+
+    // Get case class field names in order
+    val fieldNames = schema.columns.map(_.scalaName)
+
+    args.zipWithIndex.flatMap { case (arg, idx) =>
+      arg match {
+        // Named argument: NamedArg(name, value)
+        case NamedArg(name, value) =>
+          val dbName = schema.columns.find(_.scalaName == name)
+            .map(_.dbName)
+            .getOrElse(toSnakeCase(name))
+          Some((dbName, extractValueWithEncoder(value, schema, name)))
+
+        // Positional argument that is NOT a default placeholder
+        case term if !isDefaultPlaceholder(term) =>
+          if (idx < fieldNames.size) {
+            val scalaName = fieldNames(idx)
+            val dbName = schema.columns.find(_.scalaName == scalaName)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(scalaName))
+            Some((dbName, extractValueWithEncoder(term, schema, scalaName)))
+          } else {
+            None
+          }
+
+        // Default placeholder - skip
+        case _ => None
+      }
+    }
+  }
+
+  /** Check if a term is a copy$default placeholder */
+  private def isDefaultPlaceholder(using Quotes)(term: quotes.reflect.Term): Boolean = {
+    import quotes.reflect.*
+
+    term match {
+      case Select(_, name) if name.contains("copy$default$") => true
+      case Apply(Select(_, name), _) if name.contains("copy$default$") => true
+      case _ => false
+    }
+  }
+
+  /** Extract value and apply encoder if needed */
+  private def extractValueWithEncoder(using Quotes)(
+    term: quotes.reflect.Term,
+    schema: TableSchemaInfo,
+    fieldName: String
+  ): Expr[Any] = {
+    import quotes.reflect.*
+
+    // Find the field type from schema
+    val fieldSymOpt = TypeRepr.of.typeSymbol.caseFields.find(_.name == fieldName)
+
+    term match {
+      case Literal(IntConstant(v)) => '{ ${ Expr(v) }: Any }
+      case Literal(LongConstant(v)) => '{ ${ Expr(v) }: Any }
+      case Literal(DoubleConstant(v)) => '{ ${ Expr(v) }: Any }
+      case Literal(FloatConstant(v)) => '{ ${ Expr(v) }: Any }
+      case Literal(StringConstant(v)) => '{ ${ Expr(v) }: Any }
+      case Literal(BooleanConstant(v)) => '{ ${ Expr(v) }: Any }
+
+      // Handle lift(value)
+      case Apply(TypeApply(Select(_, "lift"), _), List(value)) =>
+        value.asExpr
+
+      case Apply(Apply(TypeApply(Select(_, "lift"), _), List(value)), _) =>
+        value.asExpr
+
+      // For other expressions, find encoder and use it
+      case _ =>
+        val tpe = term.tpe.widen
+        tpe.asType match {
+          case '[t] =>
+            Expr.summon[Encoder[t]] match {
+              case Some(encoder) => '{ $encoder.encode(${ term.asExprOf[t] }) }
+              case None => term.asExpr  // Fall back to using the value directly
+            }
+        }
     }
   }
 
@@ -329,7 +513,12 @@ object ActionMacro {
       val q = $queryExpr
       val actionBuilder = (dsl: DSLContext) => {
         val tbl = DSL.table(DSL.name(${ Expr(tableName) }))
-        dsl.deleteFrom(tbl).asInstanceOf[JooqBaseQuery]
+        val deleteStep = dsl.deleteFrom(tbl)
+        // Apply WHERE condition if present
+        q.getWhereCondition match {
+          case Some(condBuilder) => deleteStep.where(condBuilder(dsl)).asInstanceOf[JooqBaseQuery]
+          case None => deleteStep.asInstanceOf[JooqBaseQuery]
+        }
       }
       JooqAction[T](actionBuilder, q.getDialect, ${ Expr(tableName) })
     }
@@ -498,88 +687,6 @@ object ActionMacro {
         elems.flatMap(extractLambdaField)
       case _ =>
         report.errorAndAbort(s"Cannot parse update fields: ${expr.asTerm.show}")
-    }
-  }
-
-  private def parseAssignment[T: Type](
-    expr: Expr[T => (Any, Any)],
-    schema: TableSchemaInfo
-  )(using Quotes): (String, Expr[Any]) = {
-    import quotes.reflect.*
-
-    // Helper to unwrap Inlined nodes
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    // Helper to extract lambda parameter and body
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
-
-    val unwrapped = unwrap(expr.asTerm)
-    extractLambda(unwrapped) match {
-      case Some((paramName, body)) =>
-        parseAssignmentBody(body, paramName, schema)
-      case None =>
-        report.errorAndAbort(s"Cannot parse assignment: ${expr.asTerm.show}")
-    }
-  }
-
-  private def parseAssignmentBody(using Quotes)(body: quotes.reflect.Term, paramName: String, schema: TableSchemaInfo): (String, Expr[Any]) = {
-    import quotes.reflect.*
-
-    body match {
-      // (_.field, value) or (_.field -> value)
-      case Apply(TypeApply(Select(_, "apply"), _), List(left, right)) =>
-        val fieldName = left match {
-          case Select(Ident(name), field) if name == paramName =>
-            schema.columns.find(_.scalaName == field)
-              .map(_.dbName)
-              .getOrElse(toSnakeCase(field))
-          case _ => report.errorAndAbort(s"Cannot extract field: ${left.show}")
-        }
-        val value = extractValue(right)
-        (fieldName, value)
-
-      // _.field -> value (ArrowAssoc)
-      case Apply(Select(Apply(_, List(left)), "->"), List(right)) =>
-        val fieldName = left match {
-          case Select(Ident(name), field) if name == paramName =>
-            schema.columns.find(_.scalaName == field)
-              .map(_.dbName)
-              .getOrElse(toSnakeCase(field))
-          case _ => report.errorAndAbort(s"Cannot extract field: ${left.show}")
-        }
-        val value = extractValue(right)
-        (fieldName, value)
-
-      case _ =>
-        report.errorAndAbort(s"Cannot parse assignment body: ${body.show}")
-    }
-  }
-
-  private def extractValue(using Quotes)(term: quotes.reflect.Term): Expr[Any] = {
-    import quotes.reflect.*
-
-    term match {
-      case Literal(IntConstant(v)) => Expr(v)
-      case Literal(LongConstant(v)) => Expr(v)
-      case Literal(DoubleConstant(v)) => Expr(v)
-      case Literal(FloatConstant(v)) => Expr(v)
-      case Literal(StringConstant(v)) => Expr(v)
-      case Literal(BooleanConstant(v)) => Expr(v)
-      case Apply(TypeApply(Select(_, "lift"), _), List(value)) =>
-        value.asExpr
-      case _ =>
-        term.asExpr
     }
   }
 
