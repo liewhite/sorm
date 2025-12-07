@@ -380,7 +380,8 @@ object QueryStepMacro {
           val q = $queryExpr
           val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
             val table = DSL.table(DSL.name(${ Expr(tableName) }))
-            val aggExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }), classOf[java.math.BigDecimal])
+            val aggExpr = DSL.sum(field)
             dsl.select(aggExpr).from(table).asInstanceOf[ResultQuery[Record]]
           }
           AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
@@ -390,7 +391,8 @@ object QueryStepMacro {
           val q = $queryExpr
           val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
             val table = DSL.table(DSL.name(${ Expr(tableName) }))
-            val aggExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }), classOf[java.math.BigDecimal])
+            val aggExpr = DSL.avg(field)
             dsl.select(aggExpr).from(table).asInstanceOf[ResultQuery[Record]]
           }
           AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
@@ -445,7 +447,8 @@ object QueryStepMacro {
           val condition = q.getCondition
           val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
             val table = DSL.table(DSL.name(tableName))
-            val aggExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }), classOf[java.math.BigDecimal])
+            val aggExpr = DSL.sum(field)
             dsl.select(aggExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
           }
           AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
@@ -457,7 +460,8 @@ object QueryStepMacro {
           val condition = q.getCondition
           val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
             val table = DSL.table(DSL.name(tableName))
-            val aggExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }), classOf[java.math.BigDecimal])
+            val aggExpr = DSL.avg(field)
             dsl.select(aggExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
           }
           AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
