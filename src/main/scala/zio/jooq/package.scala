@@ -76,16 +76,16 @@ package object jooq {
     inline def count: AggregateQuery[Long] =
       ${ QueryStepMacro.countTableImpl[T]('q) }
 
-    inline def sum[R](inline f: T => R): AggregateQuery[BigDecimal] =
+    inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
       ${ QueryStepMacro.sumTableImpl[T, R]('q, 'f) }
 
-    inline def avg[R](inline f: T => R): AggregateQuery[BigDecimal] =
+    inline def avg[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
       ${ QueryStepMacro.avgTableImpl[T, R]('q, 'f) }
 
-    inline def min[R](inline f: T => R): AggregateQuery[R] =
+    inline def min[R](inline f: T => R): AggregateQuery[Option[R]] =
       ${ QueryStepMacro.minTableImpl[T, R]('q, 'f) }
 
-    inline def max[R](inline f: T => R): AggregateQuery[R] =
+    inline def max[R](inline f: T => R): AggregateQuery[Option[R]] =
       ${ QueryStepMacro.maxTableImpl[T, R]('q, 'f) }
 
     inline def insert(inline value: T): InsertAction[T] =
@@ -132,16 +132,16 @@ package object jooq {
     inline def count: AggregateQuery[Long] =
       ${ QueryStepMacro.countFilteredImpl[T]('q) }
 
-    inline def sum[R](inline f: T => R): AggregateQuery[BigDecimal] =
+    inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
       ${ QueryStepMacro.sumFilteredImpl[T, R]('q, 'f) }
 
-    inline def avg[R](inline f: T => R): AggregateQuery[BigDecimal] =
+    inline def avg[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
       ${ QueryStepMacro.avgFilteredImpl[T, R]('q, 'f) }
 
-    inline def min[R](inline f: T => R): AggregateQuery[R] =
+    inline def min[R](inline f: T => R): AggregateQuery[Option[R]] =
       ${ QueryStepMacro.minFilteredImpl[T, R]('q, 'f) }
 
-    inline def max[R](inline f: T => R): AggregateQuery[R] =
+    inline def max[R](inline f: T => R): AggregateQuery[Option[R]] =
       ${ QueryStepMacro.maxFilteredImpl[T, R]('q, 'f) }
 
     inline def update(inline f: T => T): UpdateAction[T] =

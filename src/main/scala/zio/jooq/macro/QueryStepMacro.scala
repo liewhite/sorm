@@ -347,6 +347,14 @@ object QueryStepMacro {
     }
   }
 
+  // Compile-time helper: Option[BigDecimal] decoder Expr
+  private def optionBigDecimalDecoderExpr(using Quotes): Expr[Decoder[Option[BigDecimal]]] = '{
+    new Decoder[Option[BigDecimal]] {
+      def decode(record: org.jooq.Record, index: Int): Option[BigDecimal] =
+        Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_))
+    }
+  }
+
   // Aggregate type enumeration for compile-time dispatch
   private enum AggregateOp:
     case Count
@@ -502,47 +510,87 @@ object QueryStepMacro {
     buildFilteredAggregate[T, Long](queryExpr, AggregateOp.Count, longDecoderExpr)
 
   /** Implement sum on TableQuery */
-  def sumTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
-    buildTableAggregate[T, BigDecimal](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+  def sumTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildTableAggregate[T, Option[BigDecimal]](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), optionBigDecimalDecoderExpr)
 
   /** Implement sum on FilteredQuery */
-  def sumFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
-    buildFilteredAggregate[T, BigDecimal](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+  def sumFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFilteredAggregate[T, Option[BigDecimal]](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), optionBigDecimalDecoderExpr)
 
   /** Implement avg on TableQuery */
-  def avgTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
-    buildTableAggregate[T, BigDecimal](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+  def avgTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildTableAggregate[T, Option[BigDecimal]](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), optionBigDecimalDecoderExpr)
 
   /** Implement avg on FilteredQuery */
-  def avgFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
-    buildFilteredAggregate[T, BigDecimal](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+  def avgFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFilteredAggregate[T, Option[BigDecimal]](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), optionBigDecimalDecoderExpr)
 
   /** Implement min on TableQuery */
-  def minTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
+  def minTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    buildTableAggregate[T, R](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), decoder)
+    // Create Option decoder from base decoder
+    val optionDecoder = '{
+      new Decoder[Option[R]] {
+        def decode(record: org.jooq.Record, index: Int): Option[R] = {
+          val v = record.getValue(index)
+          if v == null then None else Some($decoder.decode(record, index))
+        }
+        override def arity: Int = $decoder.arity
+      }
+    }
+    buildTableAggregate[T, Option[R]](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
   /** Implement min on FilteredQuery */
-  def minFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
+  def minFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    buildFilteredAggregate[T, R](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), decoder)
+    // Create Option decoder from base decoder
+    val optionDecoder = '{
+      new Decoder[Option[R]] {
+        def decode(record: org.jooq.Record, index: Int): Option[R] = {
+          val v = record.getValue(index)
+          if v == null then None else Some($decoder.decode(record, index))
+        }
+        override def arity: Int = $decoder.arity
+      }
+    }
+    buildFilteredAggregate[T, Option[R]](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
   /** Implement max on TableQuery */
-  def maxTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
+  def maxTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    buildTableAggregate[T, R](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), decoder)
+    // Create Option decoder from base decoder
+    val optionDecoder = '{
+      new Decoder[Option[R]] {
+        def decode(record: org.jooq.Record, index: Int): Option[R] = {
+          val v = record.getValue(index)
+          if v == null then None else Some($decoder.decode(record, index))
+        }
+        override def arity: Int = $decoder.arity
+      }
+    }
+    buildTableAggregate[T, Option[R]](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
   /** Implement max on FilteredQuery */
-  def maxFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
+  def maxFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    buildFilteredAggregate[T, R](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), decoder)
+    // Create Option decoder from base decoder
+    val optionDecoder = '{
+      new Decoder[Option[R]] {
+        def decode(record: org.jooq.Record, index: Int): Option[R] = {
+          val v = record.getValue(index)
+          if v == null then None else Some($decoder.decode(record, index))
+        }
+        override def arity: Int = $decoder.arity
+      }
+    }
+    buildFilteredAggregate[T, Option[R]](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
   // ========== GroupBy Implementation ==========

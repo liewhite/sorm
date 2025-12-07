@@ -37,18 +37,15 @@ final class AggregateQuery[R](
     * return NULL for empty tables. The Decoder handles null values appropriately:
     * - Numeric types (Long, Int, etc.): null becomes 0
     * - BigDecimal/BigInt: null becomes null (use Option[BigDecimal] if needed)
+    * - Option[T]: null becomes None
     */
   def execute: ZIO[DbContext, SQLException, R] =
     ZIO.serviceWithZIO[DbContext] { ctx =>
       ctx.withConnection { conn =>
         val dsl = DSL.using(conn, ctx.dialect)
         queryBuilder(dsl).fetchOne()
-      }.flatMap { result =>
-        if (result == null) {
-          ZIO.fail(new SQLException("Aggregate query unexpectedly returned no rows"))
-        } else {
-          ZIO.succeed(decoder.decode(result, 0))
-        }
+      }.map { result =>
+        decoder.decode(result, 0)
       }
     }
 }

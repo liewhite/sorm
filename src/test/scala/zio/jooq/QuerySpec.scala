@@ -466,28 +466,28 @@ object QuerySpec extends ZIOSpecDefault {
       for {
         _ <- initDb
         totalAge <- query[User].sum(_.age).execute
-      } yield assertTrue(totalAge == BigDecimal(72))  // 25 + 30 + 17 = 72
+      } yield assertTrue(totalAge.get == BigDecimal(72))  // 25 + 30 + 17 = 72
     },
 
     test("avg should calculate average of field") {
       for {
         _ <- initDb
         avgAge <- query[User].avg(_.age).execute
-      } yield assertTrue(avgAge == BigDecimal(24))  // 72 / 3 = 24
+      } yield assertTrue(avgAge.get == BigDecimal(24))  // 72 / 3 = 24
     },
 
     test("min should return minimum value") {
       for {
         _ <- initDb
         minAge <- query[User].min(_.age).execute
-      } yield assertTrue(minAge == 17)
+      } yield assertTrue(minAge.get == 17)
     },
 
     test("max should return maximum value") {
       for {
         _ <- initDb
-        maxAge <- query[User].max(_.age).execute
-      } yield assertTrue(maxAge == 30)
+        maxAge <- query[User].max(_.age).execute.debug
+      } yield assertTrue(maxAge.get == 30)
     },
 
     test("groupBy count should group and count records") {
@@ -508,6 +508,49 @@ object QuerySpec extends ZIOSpecDefault {
         sql.contains("group by"),
         sql.contains("count")
       )
+    },
+
+    // Empty table aggregate tests
+    test("count on empty table should return 0") {
+      for {
+        _ <- initDb  // PRODUCTS table is empty
+        total <- query[Product].count.execute
+      } yield assertTrue(total == 0L)
+    },
+
+    test("sum on empty table should return None") {
+      for {
+        _ <- initDb
+        totalPrice <- query[Product].sum(_.price).execute
+      } yield assertTrue(totalPrice.isEmpty)
+    },
+
+    test("avg on empty table should return None") {
+      for {
+        _ <- initDb
+        avgPrice <- query[Product].avg(_.price).execute
+      } yield assertTrue(avgPrice.isEmpty)
+    },
+
+    test("min on empty table should return None") {
+      for {
+        _ <- initDb
+        minPrice <- query[Product].min(_.price).execute
+      } yield assertTrue(minPrice.isEmpty)
+    },
+
+    test("max on empty table should return None") {
+      for {
+        _ <- initDb
+        maxPrice <- query[Product].max(_.price).execute
+      } yield assertTrue(maxPrice.isEmpty)
+    },
+
+    test("groupBy count on empty table should return empty list") {
+      for {
+        _ <- initDb
+        grouped <- query[Product].groupBy(_.price).count.execute
+      } yield assertTrue(grouped.isEmpty)
     },
 
     // ========== Transaction Tests ==========
@@ -681,28 +724,28 @@ object QuerySpec extends ZIOSpecDefault {
       for {
         _ <- initDb
         adultAgeSum <- query[User].filter(_.age >= 18).sum(_.age).execute
-      } yield assertTrue(adultAgeSum == BigDecimal(55))  // 25 + 30 = 55
+      } yield assertTrue(adultAgeSum.get == BigDecimal(55))  // 25 + 30 = 55
     },
 
     test("filter then avg should average filtered records") {
       for {
         _ <- initDb
         adultAgeAvg <- query[User].filter(_.age >= 18).avg(_.age).execute
-      } yield assertTrue(adultAgeAvg == BigDecimal("27.5"))  // (25 + 30) / 2 = 27.5
+      } yield assertTrue(adultAgeAvg.get == BigDecimal("27.5"))  // (25 + 30) / 2 = 27.5
     },
 
     test("filter then min should return minimum of filtered records") {
       for {
         _ <- initDb
         minAdultAge <- query[User].filter(_.age >= 18).min(_.age).execute
-      } yield assertTrue(minAdultAge == 25)
+      } yield assertTrue(minAdultAge.get == 25)
     },
 
     test("filter then max should return maximum of filtered records") {
       for {
         _ <- initDb
         maxAdultAge <- query[User].filter(_.age >= 18).max(_.age).execute
-      } yield assertTrue(maxAdultAge == 30)
+      } yield assertTrue(maxAdultAge.get == 30)
     },
 
     test("filter then groupBy should group filtered records") {
