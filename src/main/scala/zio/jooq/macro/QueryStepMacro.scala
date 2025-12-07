@@ -336,23 +336,19 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     val schema = readSchema[T]
+    val tableName = schema.tableName
 
     '{
       val q = $queryExpr
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
-        val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+        val table = DSL.table(DSL.name(${ Expr(tableName) }))
         dsl.selectCount().from(table).asInstanceOf[ResultQuery[Record]]
       }
-
-      // Long decoder
       val decoder = new Decoder[Long] {
         def decode(record: org.jooq.Record, index: Int): Long =
           record.get(index, classOf[java.lang.Long]).longValue()
       }
-
-      AggregateQuery[Long](queryBuilder, decoder, dialect)
+      AggregateQuery[Long](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -364,19 +360,15 @@ object QueryStepMacro {
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
         val table = DSL.table(DSL.name(tableName))
         dsl.selectCount().from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
-
       val decoder = new Decoder[Long] {
         def decode(record: org.jooq.Record, index: Int): Long =
           record.get(index, classOf[java.lang.Long]).longValue()
       }
-
-      AggregateQuery[Long](queryBuilder, decoder, dialect)
+      AggregateQuery[Long](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -388,24 +380,21 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     val schema = readSchema[T]
+    val tableName = schema.tableName
     val fieldName = extractFieldName[T, R](fieldExpr)
 
     '{
       val q = $queryExpr
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
-        val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-        val sumExpr = DSL.field(s"SUM(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+        val table = DSL.table(DSL.name(${ Expr(tableName) }))
+        val sumExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
         dsl.select(sumExpr).from(table).asInstanceOf[ResultQuery[Record]]
       }
-
       val decoder = new Decoder[BigDecimal] {
         def decode(record: org.jooq.Record, index: Int): BigDecimal =
           Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
       }
-
-      AggregateQuery[BigDecimal](queryBuilder, decoder, dialect)
+      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -422,20 +411,16 @@ object QueryStepMacro {
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
         val table = DSL.table(DSL.name(tableName))
-        val sumExpr = DSL.field(s"SUM(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+        val sumExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
         dsl.select(sumExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
-
       val decoder = new Decoder[BigDecimal] {
         def decode(record: org.jooq.Record, index: Int): BigDecimal =
           Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
       }
-
-      AggregateQuery[BigDecimal](queryBuilder, decoder, dialect)
+      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -447,24 +432,21 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     val schema = readSchema[T]
+    val tableName = schema.tableName
     val fieldName = extractFieldName[T, R](fieldExpr)
 
     '{
       val q = $queryExpr
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
-        val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
-        val avgExpr = DSL.field(s"AVG(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+        val table = DSL.table(DSL.name(${ Expr(tableName) }))
+        val avgExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
         dsl.select(avgExpr).from(table).asInstanceOf[ResultQuery[Record]]
       }
-
       val decoder = new Decoder[BigDecimal] {
         def decode(record: org.jooq.Record, index: Int): BigDecimal =
           Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
       }
-
-      AggregateQuery[BigDecimal](queryBuilder, decoder, dialect)
+      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -481,20 +463,16 @@ object QueryStepMacro {
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
         val table = DSL.table(DSL.name(tableName))
-        val avgExpr = DSL.field(s"AVG(${${ Expr(fieldName) }})", classOf[java.math.BigDecimal])
+        val avgExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
         dsl.select(avgExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
-
       val decoder = new Decoder[BigDecimal] {
         def decode(record: org.jooq.Record, index: Int): BigDecimal =
           Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
       }
-
-      AggregateQuery[BigDecimal](queryBuilder, decoder, dialect)
+      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
     }
   }
 
@@ -506,6 +484,7 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     val schema = readSchema[T]
+    val tableName = schema.tableName
     val fieldName = extractFieldName[T, R](fieldExpr)
 
     val decoder = Expr.summon[Decoder[R]].getOrElse {
@@ -514,15 +493,12 @@ object QueryStepMacro {
 
     '{
       val q = $queryExpr
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
-        val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+        val table = DSL.table(DSL.name(${ Expr(tableName) }))
         val field = DSL.field(DSL.name(${ Expr(fieldName) }))
         dsl.select(DSL.min(field)).from(table).asInstanceOf[ResultQuery[Record]]
       }
-
-      AggregateQuery[R](queryBuilder, $decoder, dialect)
+      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
     }
   }
 
@@ -543,15 +519,12 @@ object QueryStepMacro {
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
         val table = DSL.table(DSL.name(tableName))
         val field = DSL.field(DSL.name(${ Expr(fieldName) }))
         dsl.select(DSL.min(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
-
-      AggregateQuery[R](queryBuilder, $decoder, dialect)
+      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
     }
   }
 
@@ -563,6 +536,7 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     val schema = readSchema[T]
+    val tableName = schema.tableName
     val fieldName = extractFieldName[T, R](fieldExpr)
 
     val decoder = Expr.summon[Decoder[R]].getOrElse {
@@ -571,15 +545,12 @@ object QueryStepMacro {
 
     '{
       val q = $queryExpr
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
-        val table = DSL.table(DSL.name(${ Expr(schema.tableName) }))
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+        val table = DSL.table(DSL.name(${ Expr(tableName) }))
         val field = DSL.field(DSL.name(${ Expr(fieldName) }))
         dsl.select(DSL.max(field)).from(table).asInstanceOf[ResultQuery[Record]]
       }
-
-      AggregateQuery[R](queryBuilder, $decoder, dialect)
+      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
     }
   }
 
@@ -600,15 +571,12 @@ object QueryStepMacro {
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
-      val dialect = q.getDialect
-
-      val queryBuilder = (dsl: DSLContext) => {
+      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
         val table = DSL.table(DSL.name(tableName))
         val field = DSL.field(DSL.name(${ Expr(fieldName) }))
         dsl.select(DSL.max(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
-
-      AggregateQuery[R](queryBuilder, $decoder, dialect)
+      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
     }
   }
 
