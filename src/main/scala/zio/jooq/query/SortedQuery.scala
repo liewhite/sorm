@@ -38,28 +38,10 @@ final class SortedQuery[T](
   // ========== SELECT Operations ==========
 
   /** Limit number of results */
-  def take(n: Int): LimitedQuery[T] = {
-    val newBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-      queryBuilder(dsl) match {
-        case selectQuery: org.jooq.SelectLimitStep[?] =>
-          selectQuery.limit(n).asInstanceOf[ResultQuery[Record]]
-        case other => other
-      }
-    }
-    new LimitedQuery[T](newBuilder, decoder, dialect)
-  }
+  def take(n: Int): LimitedQuery[T] = QueryOps.withLimit(queryBuilder, n, decoder, dialect)
 
   /** Skip number of results */
-  def drop(n: Int): LimitedQuery[T] = {
-    val newBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-      queryBuilder(dsl) match {
-        case selectQuery: org.jooq.SelectLimitStep[?] =>
-          selectQuery.offset(n).asInstanceOf[ResultQuery[Record]]
-        case other => other
-      }
-    }
-    new LimitedQuery[T](newBuilder, decoder, dialect)
-  }
+  def drop(n: Int): LimitedQuery[T] = QueryOps.withOffset(queryBuilder, n, decoder, dialect)
 
   // ========== Internal Accessors ==========
 

@@ -2,7 +2,6 @@ package zio
 
 import zio.jooq.query.*
 import zio.jooq.action.*
-import zio.jooq.wrapper.GroupedQuery
 import zio.jooq.`macro`.QueryStepMacro
 import zio.jooq.dsl.SortNulls
 
@@ -20,7 +19,9 @@ package object jooq {
     SortedQuery,
     LimitedQuery,
     DistinctQuery,
-    AggregateQuery
+    AggregateQuery,
+    GroupedQuery,
+    GroupedAggregateQuery
   }
 
   // Re-export Action types
@@ -31,8 +32,6 @@ package object jooq {
     DeleteAction
   }
 
-  // Re-export legacy types for backward compatibility
-  export zio.jooq.wrapper.{JooqQuery, JooqAction, JooqActionReturning, GroupedQuery}
 
   // Re-export codecs
   export zio.jooq.codec.{Decoder, Encoder}

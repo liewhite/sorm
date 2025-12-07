@@ -494,10 +494,19 @@ object QuerySpec extends ZIOSpecDefault {
       for {
         _ <- initDb
         // All users have unique ages, so each group has 1 record
-        grouped <- query[User].groupBy(_.age).count
+        grouped <- query[User].groupBy(_.age).count.execute
       } yield assertTrue(
         grouped.length == 3,
         grouped.forall(_._2 == 1L)
+      )
+    },
+
+    test("groupBy count sql should be accessible") {
+      val groupedQuery = query[User].groupBy(_.age).count
+      val sql = groupedQuery.sql.toLowerCase
+      assertTrue(
+        sql.contains("group by"),
+        sql.contains("count")
       )
     },
 
@@ -700,7 +709,7 @@ object QuerySpec extends ZIOSpecDefault {
       for {
         _ <- initDb
         _ <- query[User].insert(User(0, "David", 25, None)).execute  // Same age as Alice
-        grouped <- query[User].filter(_.age >= 18).groupBy(_.age).count
+        grouped <- query[User].filter(_.age >= 18).groupBy(_.age).count.execute
       } yield assertTrue(
         grouped.length == 2,  // ages 25 and 30
         grouped.toMap == Map(25 -> 2L, 30 -> 1L)
@@ -885,6 +894,49 @@ object QuerySpec extends ZIOSpecDefault {
       } yield assertTrue(
         users.length == 2,
         users.head.name == "Charlie"  // youngest
+      )
+    },
+
+    // ========== MappedQuery Distinct Tests ==========
+
+    test("map then distinct should return unique projected values") {
+      for {
+        _ <- initDb
+        // Insert duplicate age values (same as Alice's age 25)
+        _ <- query[User].insert(User(0, "DuplicateAge", 25, None)).execute
+        ages <- query[User]
+          .map(_.age)
+          .distinct
+          .execute
+      } yield assertTrue(
+        ages.toSet == Set(17, 25, 30)  // 3 unique ages even though 4 users
+      )
+    },
+
+    test("filter then map then distinct should work") {
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "DuplicateAge", 25, None)).execute
+        ages <- query[User]
+          .filter(_.age >= 25)
+          .map(_.age)
+          .distinct
+          .execute
+      } yield assertTrue(
+        ages.toSet == Set(25, 30)  // Only ages >= 25, deduplicated
+      )
+    },
+
+    test("map tuple then distinct should return unique tuples") {
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "AnotherAlice", 25, None)).execute
+        namesAndAges <- query[User]
+          .map(u => (u.name, u.age))
+          .distinct
+          .execute
+      } yield assertTrue(
+        namesAndAges.length == 4  // All tuples are unique (name differs)
       )
     }
   ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential

@@ -30,12 +30,22 @@ final class AggregateQuery[R](
   /** Get SQL with inlined parameters */
   def sqlWithParams: String = QueryExecutor.getSQLWithParams(queryBuilder, dialect)
 
-  /** Execute and return the single aggregate value */
+  /** Execute and return the single aggregate value
+    *
+    * Note: For aggregate queries (COUNT, SUM, AVG, MIN, MAX), SQL always returns
+    * exactly one row. COUNT returns 0 for empty tables, while SUM/AVG/MIN/MAX
+    * return NULL for empty tables. The Decoder handles null values appropriately:
+    * - Numeric types (Long, Int, etc.): null becomes 0
+    * - BigDecimal/BigInt: null becomes null (use Option[BigDecimal] if needed)
+    */
   def execute: ZIO[DbContext, SQLException, R] =
     ZIO.serviceWithZIO[DbContext] { ctx =>
       ctx.withConnection { conn =>
         val dsl = DSL.using(conn, ctx.dialect)
         val result = queryBuilder(dsl).fetchOne()
+        if (result == null) {
+          throw new SQLException("Aggregate query unexpectedly returned no rows")
+        }
         decoder.decode(result, 0)
       }
     }

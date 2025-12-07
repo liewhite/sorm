@@ -1,6 +1,6 @@
 package zio.jooq.query
 
-import org.jooq.{DSLContext, Record, ResultQuery, SQLDialect}
+import org.jooq.{Condition, DSLContext, Record, ResultQuery, SQLDialect}
 import org.jooq.impl.DSL
 import zio.*
 import java.sql.SQLException
@@ -21,6 +21,9 @@ import zio.jooq.context.DbContext
   * - groupBy (need original columns)
   */
 final class MappedQuery[R](
+  private[jooq] val tableName: String,
+  private[jooq] val selectedColumns: List[String],
+  private[jooq] val condition: Option[DSLContext => Condition],
   private[jooq] val queryBuilder: DSLContext => ResultQuery[Record],
   private[jooq] val decoder: Decoder[R],
   private[jooq] val dialect: SQLDialect
@@ -40,46 +43,30 @@ final class MappedQuery[R](
   // sortBy is implemented via macro extension
 
   /** Limit number of results */
-  def take(n: Int): LimitedQuery[R] = {
-    val newBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-      queryBuilder(dsl) match {
-        case selectQuery: org.jooq.SelectLimitStep[?] =>
-          selectQuery.limit(n).asInstanceOf[ResultQuery[Record]]
-        case other => other
-      }
-    }
-    new LimitedQuery[R](newBuilder, decoder, dialect)
-  }
+  def take(n: Int): LimitedQuery[R] = QueryOps.withLimit(queryBuilder, n, decoder, dialect)
 
   /** Skip number of results */
-  def drop(n: Int): LimitedQuery[R] = {
-    val newBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-      queryBuilder(dsl) match {
-        case selectQuery: org.jooq.SelectLimitStep[?] =>
-          selectQuery.offset(n).asInstanceOf[ResultQuery[Record]]
-        case other => other
-      }
-    }
-    new LimitedQuery[R](newBuilder, decoder, dialect)
-  }
+  def drop(n: Int): LimitedQuery[R] = QueryOps.withOffset(queryBuilder, n, decoder, dialect)
 
   /** Select distinct rows */
-  def distinct: MappedQuery[R] = {
+  def distinct: DistinctQuery[R] = {
     val newBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-      val baseQuery = queryBuilder(dsl)
-      baseQuery match {
-        case selectQuery: org.jooq.SelectOrderByStep[?] =>
-          // Can't easily convert to distinct here, just return as-is
-          // This would need access to the original fields
-          baseQuery
-        case other => other
+      val tbl = DSL.table(DSL.name(tableName))
+      val fields = selectedColumns.map(n => DSL.field(DSL.name(n)))
+      val baseSelect = dsl.selectDistinct(fields*).from(tbl)
+      condition match {
+        case Some(cond) => baseSelect.where(cond(dsl)).asInstanceOf[ResultQuery[Record]]
+        case None => baseSelect.asInstanceOf[ResultQuery[Record]]
       }
     }
-    new MappedQuery[R](newBuilder, decoder, dialect)
+    new DistinctQuery[R](newBuilder, decoder, dialect)
   }
 
   // ========== Internal Accessors ==========
 
+  private[jooq] def getTableName: String = tableName
+  private[jooq] def getSelectedColumns: List[String] = selectedColumns
+  private[jooq] def getCondition: Option[DSLContext => Condition] = condition
   private[jooq] def getDecoder: Decoder[R] = decoder
   private[jooq] def getDialect: SQLDialect = dialect
   private[jooq] def getQueryBuilder: DSLContext => ResultQuery[Record] = queryBuilder
@@ -87,8 +74,11 @@ final class MappedQuery[R](
 
 object MappedQuery {
   def apply[R](
+    tableName: String,
+    selectedColumns: List[String],
+    condition: Option[DSLContext => Condition],
     queryBuilder: DSLContext => ResultQuery[Record],
     decoder: Decoder[R],
     dialect: SQLDialect
-  ): MappedQuery[R] = new MappedQuery(queryBuilder, decoder, dialect)
+  ): MappedQuery[R] = new MappedQuery(tableName, selectedColumns, condition, queryBuilder, decoder, dialect)
 }

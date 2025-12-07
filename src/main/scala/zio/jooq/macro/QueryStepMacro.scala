@@ -121,12 +121,14 @@ object QueryStepMacro {
       report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
     }
 
-    val (fieldsBuilder, _) = parseProjection[T, R](projectionExpr)
+    val (fieldsBuilder, fieldNames) = parseProjection[T, R](projectionExpr)
+    val fieldNamesExpr = Expr(fieldNames)
 
     '{
       val q = $queryExpr
       val tableName = q.getTableName
       val dialect = q.getDialect
+      val selectedColumns = $fieldNamesExpr
 
       val newQueryBuilder = (dsl: DSLContext) => {
         val tbl = DSL.table(DSL.name(tableName))
@@ -134,7 +136,7 @@ object QueryStepMacro {
         dsl.select(selectedFields*).from(tbl).asInstanceOf[ResultQuery[Record]]
       }
 
-      MappedQuery[R](newQueryBuilder, $decoder, dialect)
+      MappedQuery[R](tableName, selectedColumns, None, newQueryBuilder, $decoder, dialect)
     }
   }
 
@@ -149,13 +151,15 @@ object QueryStepMacro {
       report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
     }
 
-    val (fieldsBuilder, _) = parseProjection[T, R](projectionExpr)
+    val (fieldsBuilder, fieldNames) = parseProjection[T, R](projectionExpr)
+    val fieldNamesExpr = Expr(fieldNames)
 
     '{
       val q = $queryExpr
       val tableName = q.getTableName
       val condition = q.getCondition
       val dialect = q.getDialect
+      val selectedColumns = $fieldNamesExpr
 
       val newQueryBuilder = (dsl: DSLContext) => {
         val tbl = DSL.table(DSL.name(tableName))
@@ -163,7 +167,7 @@ object QueryStepMacro {
         dsl.select(selectedFields*).from(tbl).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
       }
 
-      MappedQuery[R](newQueryBuilder, $decoder, dialect)
+      MappedQuery[R](tableName, selectedColumns, Some(condition), newQueryBuilder, $decoder, dialect)
     }
   }
 
@@ -614,7 +618,7 @@ object QueryStepMacro {
   def groupByTableImpl[T: Type, K: Type](
     queryExpr: Expr[TableQuery[T]],
     keyExpr: Expr[T => K]
-  )(using Quotes): Expr[zio.jooq.wrapper.GroupedQuery[T, K]] = {
+  )(using Quotes): Expr[zio.jooq.query.GroupedQuery[T, K]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -625,7 +629,7 @@ object QueryStepMacro {
     }
 
     '{
-      import zio.jooq.wrapper.GroupedQuery
+      import zio.jooq.query.GroupedQuery
       val q = $queryExpr
       GroupedQuery[T, K](
         ${ Expr(schema.tableName) },
@@ -641,7 +645,7 @@ object QueryStepMacro {
   def groupByFilteredImpl[T: Type, K: Type](
     queryExpr: Expr[FilteredQuery[T]],
     keyExpr: Expr[T => K]
-  )(using Quotes): Expr[zio.jooq.wrapper.GroupedQuery[T, K]] = {
+  )(using Quotes): Expr[zio.jooq.query.GroupedQuery[T, K]] = {
     import quotes.reflect.*
 
     val fieldName = extractFieldName[T, K](keyExpr)
@@ -651,7 +655,7 @@ object QueryStepMacro {
     }
 
     '{
-      import zio.jooq.wrapper.GroupedQuery
+      import zio.jooq.query.GroupedQuery
       val q = $queryExpr
       GroupedQuery[T, K](
         q.getTableName,
