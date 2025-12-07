@@ -331,253 +331,214 @@ object QueryStepMacro {
 
   // ========== Aggregate Implementations ==========
 
-  /** Implement count on TableQuery - returns AggregateQuery[Long] */
-  def countTableImpl[T: Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-
-    '{
-      val q = $queryExpr
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(${ Expr(tableName) }))
-        dsl.selectCount().from(table).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[Long] {
-        def decode(record: org.jooq.Record, index: Int): Long =
-          record.get(index, classOf[java.lang.Long]).longValue()
-      }
-      AggregateQuery[Long](queryBuilder, decoder, q.getDialect)
+  // Compile-time helper: Long decoder Expr
+  private def longDecoderExpr(using Quotes): Expr[Decoder[Long]] = '{
+    new Decoder[Long] {
+      def decode(record: org.jooq.Record, index: Int): Long =
+        record.get(index, classOf[java.lang.Long]).longValue()
     }
   }
 
-  /** Implement count on FilteredQuery - returns AggregateQuery[Long] */
-  def countFilteredImpl[T: Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] = {
-    import quotes.reflect.*
-
-    '{
-      val q = $queryExpr
-      val tableName = q.getTableName
-      val condition = q.getCondition
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(tableName))
-        dsl.selectCount().from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[Long] {
-        def decode(record: org.jooq.Record, index: Int): Long =
-          record.get(index, classOf[java.lang.Long]).longValue()
-      }
-      AggregateQuery[Long](queryBuilder, decoder, q.getDialect)
+  // Compile-time helper: BigDecimal decoder Expr
+  private def bigDecimalDecoderExpr(using Quotes): Expr[Decoder[BigDecimal]] = '{
+    new Decoder[BigDecimal] {
+      def decode(record: org.jooq.Record, index: Int): BigDecimal =
+        Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
     }
   }
 
-  /** Implement sum on TableQuery */
-  def sumTableImpl[T: Type, R: Type](
+  // Aggregate type enumeration for compile-time dispatch
+  private enum AggregateOp:
+    case Count
+    case Sum(fieldName: String)
+    case Avg(fieldName: String)
+    case Min(fieldName: String)
+    case Max(fieldName: String)
+
+  // Unified aggregate query builder for TableQuery (no condition)
+  private def buildTableAggregate[T: Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[BigDecimal]] = {
+    op: AggregateOp,
+    decoderExpr: Expr[Decoder[R]]
+  )(using Quotes): Expr[AggregateQuery[R]] = {
     import quotes.reflect.*
-
     val schema = readSchema[T]
     val tableName = schema.tableName
-    val fieldName = extractFieldName[T, R](fieldExpr)
 
-    '{
-      val q = $queryExpr
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(${ Expr(tableName) }))
-        val sumExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
-        dsl.select(sumExpr).from(table).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[BigDecimal] {
-        def decode(record: org.jooq.Record, index: Int): BigDecimal =
-          Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
-      }
-      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
+    op match {
+      case AggregateOp.Count =>
+        '{
+          val q = $queryExpr
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(${ Expr(tableName) }))
+            dsl.selectCount().from(table).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Sum(fieldName) =>
+        '{
+          val q = $queryExpr
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(${ Expr(tableName) }))
+            val aggExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            dsl.select(aggExpr).from(table).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Avg(fieldName) =>
+        '{
+          val q = $queryExpr
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(${ Expr(tableName) }))
+            val aggExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            dsl.select(aggExpr).from(table).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Min(fieldName) =>
+        '{
+          val q = $queryExpr
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(${ Expr(tableName) }))
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+            dsl.select(DSL.min(field)).from(table).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Max(fieldName) =>
+        '{
+          val q = $queryExpr
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(${ Expr(tableName) }))
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+            dsl.select(DSL.max(field)).from(table).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
     }
   }
 
-  /** Implement sum on FilteredQuery */
-  def sumFilteredImpl[T: Type, R: Type](
+  // Unified aggregate query builder for FilteredQuery (with condition)
+  private def buildFilteredAggregate[T: Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[BigDecimal]] = {
-    import quotes.reflect.*
-
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    '{
-      val q = $queryExpr
-      val tableName = q.getTableName
-      val condition = q.getCondition
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(tableName))
-        val sumExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
-        dsl.select(sumExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[BigDecimal] {
-        def decode(record: org.jooq.Record, index: Int): BigDecimal =
-          Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
-      }
-      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
-    }
-  }
-
-  /** Implement avg on TableQuery */
-  def avgTableImpl[T: Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[BigDecimal]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    '{
-      val q = $queryExpr
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(${ Expr(tableName) }))
-        val avgExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
-        dsl.select(avgExpr).from(table).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[BigDecimal] {
-        def decode(record: org.jooq.Record, index: Int): BigDecimal =
-          Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
-      }
-      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
-    }
-  }
-
-  /** Implement avg on FilteredQuery */
-  def avgFilteredImpl[T: Type, R: Type](
-    queryExpr: Expr[FilteredQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[BigDecimal]] = {
-    import quotes.reflect.*
-
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    '{
-      val q = $queryExpr
-      val tableName = q.getTableName
-      val condition = q.getCondition
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(tableName))
-        val avgExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
-        dsl.select(avgExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
-      }
-      val decoder = new Decoder[BigDecimal] {
-        def decode(record: org.jooq.Record, index: Int): BigDecimal =
-          Option(record.get(index, classOf[java.math.BigDecimal])).map(BigDecimal(_)).getOrElse(BigDecimal(0))
-      }
-      AggregateQuery[BigDecimal](queryBuilder, decoder, q.getDialect)
-    }
-  }
-
-  /** Implement min on TableQuery */
-  def minTableImpl[T: Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
-    fieldExpr: Expr[T => R]
+    op: AggregateOp,
+    decoderExpr: Expr[Decoder[R]]
   )(using Quotes): Expr[AggregateQuery[R]] = {
     import quotes.reflect.*
 
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+    op match {
+      case AggregateOp.Count =>
+        '{
+          val q = $queryExpr
+          val tableName = q.getTableName
+          val condition = q.getCondition
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(tableName))
+            dsl.selectCount().from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Sum(fieldName) =>
+        '{
+          val q = $queryExpr
+          val tableName = q.getTableName
+          val condition = q.getCondition
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(tableName))
+            val aggExpr = DSL.field(s"SUM(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            dsl.select(aggExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Avg(fieldName) =>
+        '{
+          val q = $queryExpr
+          val tableName = q.getTableName
+          val condition = q.getCondition
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(tableName))
+            val aggExpr = DSL.field(s"AVG(${ ${ Expr(fieldName) } })", classOf[java.math.BigDecimal])
+            dsl.select(aggExpr).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Min(fieldName) =>
+        '{
+          val q = $queryExpr
+          val tableName = q.getTableName
+          val condition = q.getCondition
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(tableName))
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+            dsl.select(DSL.min(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
+      case AggregateOp.Max(fieldName) =>
+        '{
+          val q = $queryExpr
+          val tableName = q.getTableName
+          val condition = q.getCondition
+          val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
+            val table = DSL.table(DSL.name(tableName))
+            val field = DSL.field(DSL.name(${ Expr(fieldName) }))
+            dsl.select(DSL.max(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
+          }
+          AggregateQuery[R](queryBuilder, $decoderExpr, q.getDialect)
+        }
     }
+  }
 
-    '{
-      val q = $queryExpr
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(${ Expr(tableName) }))
-        val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-        dsl.select(DSL.min(field)).from(table).asInstanceOf[ResultQuery[Record]]
-      }
-      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
-    }
+  /** Implement count on TableQuery */
+  def countTableImpl[T: Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
+    buildTableAggregate[T, Long](queryExpr, AggregateOp.Count, longDecoderExpr)
+
+  /** Implement count on FilteredQuery */
+  def countFilteredImpl[T: Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
+    buildFilteredAggregate[T, Long](queryExpr, AggregateOp.Count, longDecoderExpr)
+
+  /** Implement sum on TableQuery */
+  def sumTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
+    buildTableAggregate[T, BigDecimal](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+
+  /** Implement sum on FilteredQuery */
+  def sumFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
+    buildFilteredAggregate[T, BigDecimal](queryExpr, AggregateOp.Sum(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+
+  /** Implement avg on TableQuery */
+  def avgTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
+    buildTableAggregate[T, BigDecimal](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+
+  /** Implement avg on FilteredQuery */
+  def avgFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[BigDecimal]] =
+    buildFilteredAggregate[T, BigDecimal](queryExpr, AggregateOp.Avg(extractFieldName[T, R](fieldExpr)), bigDecimalDecoderExpr)
+
+  /** Implement min on TableQuery */
+  def minTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
+    import quotes.reflect.*
+    val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
+    buildTableAggregate[T, R](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), decoder)
   }
 
   /** Implement min on FilteredQuery */
-  def minFilteredImpl[T: Type, R: Type](
-    queryExpr: Expr[FilteredQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[R]] = {
+  def minFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
     import quotes.reflect.*
-
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-
-    '{
-      val q = $queryExpr
-      val tableName = q.getTableName
-      val condition = q.getCondition
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(tableName))
-        val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-        dsl.select(DSL.min(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
-      }
-      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
-    }
+    val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
+    buildFilteredAggregate[T, R](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), decoder)
   }
 
   /** Implement max on TableQuery */
-  def maxTableImpl[T: Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[R]] = {
+  def maxTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
     import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-
-    '{
-      val q = $queryExpr
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(${ Expr(tableName) }))
-        val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-        dsl.select(DSL.max(field)).from(table).asInstanceOf[ResultQuery[Record]]
-      }
-      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
-    }
+    val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
+    buildTableAggregate[T, R](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), decoder)
   }
 
   /** Implement max on FilteredQuery */
-  def maxFilteredImpl[T: Type, R: Type](
-    queryExpr: Expr[FilteredQuery[T]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[R]] = {
+  def maxFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[R]] = {
     import quotes.reflect.*
-
-    val fieldName = extractFieldName[T, R](fieldExpr)
-
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-
-    '{
-      val q = $queryExpr
-      val tableName = q.getTableName
-      val condition = q.getCondition
-      val queryBuilder: DSLContext => ResultQuery[Record] = { dsl =>
-        val table = DSL.table(DSL.name(tableName))
-        val field = DSL.field(DSL.name(${ Expr(fieldName) }))
-        dsl.select(DSL.max(field)).from(table).where(condition(dsl)).asInstanceOf[ResultQuery[Record]]
-      }
-      AggregateQuery[R](queryBuilder, $decoder, q.getDialect)
-    }
+    val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
+    buildFilteredAggregate[T, R](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), decoder)
   }
 
   // ========== GroupBy Implementation ==========
