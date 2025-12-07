@@ -355,6 +355,17 @@ object QueryStepMacro {
     }
   }
 
+  // Compile-time helper: Option[R] decoder Expr
+  private def createOptionDecoder[R: Type](decoder: Expr[Decoder[R]])(using Quotes): Expr[Decoder[Option[R]]] = '{
+    new Decoder[Option[R]] {
+      def decode(record: org.jooq.Record, index: Int): Option[R] = {
+        val v = record.getValue(index)
+        if v == null then None else Some($decoder.decode(record, index))
+      }
+      override def arity: Int = 1
+    }
+  }
+
   // Aggregate type enumeration for compile-time dispatch
   private enum AggregateOp:
     case Count
@@ -529,16 +540,7 @@ object QueryStepMacro {
   def minTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    // Create Option decoder from base decoder
-    val optionDecoder = '{
-      new Decoder[Option[R]] {
-        def decode(record: org.jooq.Record, index: Int): Option[R] = {
-          val v = record.getValue(index)
-          if v == null then None else Some($decoder.decode(record, index))
-        }
-        override def arity: Int = $decoder.arity
-      }
-    }
+    val optionDecoder = createOptionDecoder[R](decoder)
     buildTableAggregate[T, Option[R]](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
@@ -546,16 +548,7 @@ object QueryStepMacro {
   def minFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    // Create Option decoder from base decoder
-    val optionDecoder = '{
-      new Decoder[Option[R]] {
-        def decode(record: org.jooq.Record, index: Int): Option[R] = {
-          val v = record.getValue(index)
-          if v == null then None else Some($decoder.decode(record, index))
-        }
-        override def arity: Int = $decoder.arity
-      }
-    }
+    val optionDecoder = createOptionDecoder[R](decoder)
     buildFilteredAggregate[T, Option[R]](queryExpr, AggregateOp.Min(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
@@ -563,16 +556,7 @@ object QueryStepMacro {
   def maxTableImpl[T: Type, R: Type](queryExpr: Expr[TableQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    // Create Option decoder from base decoder
-    val optionDecoder = '{
-      new Decoder[Option[R]] {
-        def decode(record: org.jooq.Record, index: Int): Option[R] = {
-          val v = record.getValue(index)
-          if v == null then None else Some($decoder.decode(record, index))
-        }
-        override def arity: Int = $decoder.arity
-      }
-    }
+    val optionDecoder = createOptionDecoder[R](decoder)
     buildTableAggregate[T, Option[R]](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
@@ -580,16 +564,7 @@ object QueryStepMacro {
   def maxFilteredImpl[T: Type, R: Type](queryExpr: Expr[FilteredQuery[T]], fieldExpr: Expr[T => R])(using Quotes): Expr[AggregateQuery[Option[R]]] = {
     import quotes.reflect.*
     val decoder = Expr.summon[Decoder[R]].getOrElse(report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}"))
-    // Create Option decoder from base decoder
-    val optionDecoder = '{
-      new Decoder[Option[R]] {
-        def decode(record: org.jooq.Record, index: Int): Option[R] = {
-          val v = record.getValue(index)
-          if v == null then None else Some($decoder.decode(record, index))
-        }
-        override def arity: Int = $decoder.arity
-      }
-    }
+    val optionDecoder = createOptionDecoder[R](decoder)
     buildFilteredAggregate[T, Option[R]](queryExpr, AggregateOp.Max(extractFieldName[T, R](fieldExpr)), optionDecoder)
   }
 
