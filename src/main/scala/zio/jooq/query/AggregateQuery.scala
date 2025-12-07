@@ -42,11 +42,13 @@ final class AggregateQuery[R](
     ZIO.serviceWithZIO[DbContext] { ctx =>
       ctx.withConnection { conn =>
         val dsl = DSL.using(conn, ctx.dialect)
-        val result = queryBuilder(dsl).fetchOne()
+        queryBuilder(dsl).fetchOne()
+      }.flatMap { result =>
         if (result == null) {
-          throw new SQLException("Aggregate query unexpectedly returned no rows")
+          ZIO.fail(new SQLException("Aggregate query unexpectedly returned no rows"))
+        } else {
+          ZIO.succeed(decoder.decode(result, 0))
         }
-        decoder.decode(result, 0)
       }
     }
 }
