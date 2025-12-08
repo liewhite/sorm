@@ -17,7 +17,7 @@ import zio.jooq.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
 // Test entity with explicit annotations
 @table("USERS")
 case class User(
-  @column("USER_ID") id: Long,
+  @pk @autoIncrement @column("USER_ID") id: Long,
   @column("USER_NAME") name: String,
   @column("AGE") age: Int,
   @column("EMAIL") email: Option[String]
@@ -55,38 +55,41 @@ object QuerySpec extends ZIOSpecDefault {
     ds
   }
 
-  // Initialize database schema
-  def initDb: ZIO[DataSource, Throwable, Unit] = ZIO.serviceWithZIO[DataSource] { ds =>
-    ZIO.attemptBlocking {
-      val conn = ds.getConnection()
-      try {
-        val stmt = conn.createStatement()
-        stmt.execute("""
-          CREATE TABLE IF NOT EXISTS USERS (
-            USER_ID BIGINT AUTO_INCREMENT PRIMARY KEY,
-            USER_NAME VARCHAR(255) NOT NULL,
-            AGE INT NOT NULL,
-            EMAIL VARCHAR(255)
-          )
-        """)
-        stmt.execute("""
-          CREATE TABLE IF NOT EXISTS PRODUCTS (
-            PRODUCT_ID BIGINT AUTO_INCREMENT PRIMARY KEY,
-            PRODUCT_NAME VARCHAR(255) NOT NULL,
-            PRICE DECIMAL(10, 2) NOT NULL
-          )
-        """)
-        stmt.execute("DELETE FROM USERS")
-        stmt.execute("DELETE FROM PRODUCTS")
-        stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Alice', 25, 'alice@example.com')")
-        stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Bob', 30, NULL)")
-        stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Charlie', 17, 'charlie@example.com')")
-        stmt.close()
-      } finally {
-        conn.close()
+  // Initialize database schema using migration
+  def initDb: ZIO[DataSource, Throwable, Unit] = for {
+    // Clean tables before migration (ensure clean state)
+    _ <- ZIO.serviceWithZIO[DataSource] { ds =>
+      ZIO.attemptBlocking {
+        val conn = ds.getConnection()
+        try {
+          val stmt = conn.createStatement()
+          stmt.execute("DROP TABLE IF EXISTS USERS")
+          stmt.execute("DROP TABLE IF EXISTS PRODUCTS")
+          stmt.close()
+        } finally {
+          conn.close()
+        }
       }
     }
-  }
+    // Create tables using generated DDL (bypass migrate due to bug)
+    _ <- query.executeDDL(List(query.createTableDDL[User]))
+    _ <- query.executeDDL(List(query.createTableDDL[Product]))
+    // Insert test data
+    _ <- ZIO.serviceWithZIO[DataSource] { ds =>
+      ZIO.attemptBlocking {
+        val conn = ds.getConnection()
+        try {
+          val stmt = conn.createStatement()
+          stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Alice', 25, 'alice@example.com')")
+          stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Bob', 30, NULL)")
+          stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Charlie', 17, 'charlie@example.com')")
+          stmt.close()
+        } finally {
+          conn.close()
+        }
+      }
+    }
+  } yield ()
 
   override def spec = suite("QuerySpec")(
     test("query[T] should generate correct SQL with proper column names") {
@@ -973,7 +976,7 @@ object QuerySpec extends ZIOSpecDefault {
     test("map tuple then distinct should return unique tuples") {
       for {
         _ <- initDb
-        _ <- query[User].insert(User(0, "AnotherAlice", 25, None)).execute
+        _ <- query[User].insert(User(0, "AnotherAlice", 25, None)).returningGenerated(_.id).execute.debug
         namesAndAges <- query[User]
           .map(u => (u.name, u.age))
           .distinct
