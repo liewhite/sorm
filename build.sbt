@@ -13,11 +13,6 @@ lazy val root = project
       "dev.zio" %% "zio-streams" % "2.1.14"
     ),
 
-    // jOOQ dependencies (to be removed after migration)
-    libraryDependencies ++= Seq(
-      "org.jooq" % "jooq" % "3.19.16"
-    ),
-
     // HikariCP connection pool
     libraryDependencies ++= Seq(
       "com.zaxxer" % "HikariCP" % "5.1.0"

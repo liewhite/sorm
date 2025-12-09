@@ -1,3 +1,8 @@
+import sorm.query.*
+import sorm.action.*
+import sorm.`macro`.QueryStepMacro
+import sorm.dsl.SortNulls
+
 package object sorm {
   // Re-export commonly used types for convenience
 
@@ -10,6 +15,8 @@ package object sorm {
 
   // DSL
   val SortNulls = dsl.SortNulls
+  type Query = dsl.Query
+  val Query = dsl.Query
   inline def lift[T](inline value: T): T = dsl.lift(value)
   inline def liftQuery[T](inline values: Iterable[T]): Iterable[T] = dsl.liftQuery(values)
 
@@ -61,4 +68,158 @@ package object sorm {
   val SchemaDiff = schema.SchemaDiff
   type MigrationResult = schema.MigrationResult
   val MigrationResult = schema.MigrationResult
+
+  // ========== TableQuery Extensions ==========
+
+  extension [T <: Product](q: query.TableQuery[T]) {
+
+    inline def filter(inline p: T => Boolean): query.FilteredQuery[T] =
+      ${ QueryStepMacro.filterTableImpl[T]('q, 'p) }
+
+    inline def where(inline p: T => Boolean): query.FilteredQuery[T] =
+      filter(p)
+
+    inline def map[R](inline f: T => R): query.MappedQuery[R] =
+      ${ QueryStepMacro.mapTableImpl[T, R]('q, 'f) }
+
+    inline def sortBy[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByTableImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.Default }) }
+
+    inline def sortByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByTableImpl[T, R]('q, 'f, '{ true }, '{ SortNulls.Default }) }
+
+    inline def orderBy[R](inline f: T => R): query.SortedQuery[T] =
+      sortBy(f)
+
+    inline def orderByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      sortByDesc(f)
+
+    inline def sortByNullsFirst[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByTableImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.NullsFirst }) }
+
+    inline def sortByNullsLast[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByTableImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.NullsLast }) }
+
+    inline def groupBy[K](inline f: T => K): query.GroupedQuery[T, K] =
+      ${ QueryStepMacro.groupByTableImpl[T, K]('q, 'f) }
+
+    inline def count: query.AggregateQuery[Long] =
+      ${ QueryStepMacro.countTableImpl[T]('q) }
+
+    inline def sum[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
+      ${ QueryStepMacro.sumTableImpl[T, R]('q, 'f) }
+
+    inline def avg[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
+      ${ QueryStepMacro.avgTableImpl[T, R]('q, 'f) }
+
+    inline def min[R](inline f: T => R): query.AggregateQuery[Option[R]] =
+      ${ QueryStepMacro.minTableImpl[T, R]('q, 'f) }
+
+    inline def max[R](inline f: T => R): query.AggregateQuery[Option[R]] =
+      ${ QueryStepMacro.maxTableImpl[T, R]('q, 'f) }
+
+    inline def insert(inline value: T): action.InsertAction[T] =
+      ${ QueryStepMacro.insertTableImpl[T]('q, 'value) }
+
+    inline def insertAll(inline values: Iterable[T]): action.InsertAction[T] =
+      ${ QueryStepMacro.insertAllTableImpl[T]('q, 'values) }
+
+    inline def update(inline f: T => T): action.UpdateAction[T] =
+      ${ QueryStepMacro.updateTableImpl[T]('q, 'f) }
+
+    inline def delete: action.DeleteAction[T] =
+      ${ QueryStepMacro.deleteTableImpl[T]('q) }
+  }
+
+  // ========== FilteredQuery Extensions ==========
+
+  extension [T <: Product](q: query.FilteredQuery[T]) {
+
+    inline def map[R](inline f: T => R): query.MappedQuery[R] =
+      ${ QueryStepMacro.mapFilteredImpl[T, R]('q, 'f) }
+
+    inline def sortBy[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByFilteredImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.Default }) }
+
+    inline def sortByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByFilteredImpl[T, R]('q, 'f, '{ true }, '{ SortNulls.Default }) }
+
+    inline def orderBy[R](inline f: T => R): query.SortedQuery[T] =
+      sortBy(f)
+
+    inline def orderByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      sortByDesc(f)
+
+    inline def sortByNullsFirst[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByFilteredImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.NullsFirst }) }
+
+    inline def sortByNullsLast[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByFilteredImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.NullsLast }) }
+
+    inline def groupBy[K](inline f: T => K): query.GroupedQuery[T, K] =
+      ${ QueryStepMacro.groupByFilteredImpl[T, K]('q, 'f) }
+
+    inline def count: query.AggregateQuery[Long] =
+      ${ QueryStepMacro.countFilteredImpl[T]('q) }
+
+    inline def sum[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
+      ${ QueryStepMacro.sumFilteredImpl[T, R]('q, 'f) }
+
+    inline def avg[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
+      ${ QueryStepMacro.avgFilteredImpl[T, R]('q, 'f) }
+
+    inline def min[R](inline f: T => R): query.AggregateQuery[Option[R]] =
+      ${ QueryStepMacro.minFilteredImpl[T, R]('q, 'f) }
+
+    inline def max[R](inline f: T => R): query.AggregateQuery[Option[R]] =
+      ${ QueryStepMacro.maxFilteredImpl[T, R]('q, 'f) }
+
+    inline def update(inline f: T => T): action.UpdateAction[T] =
+      ${ QueryStepMacro.updateFilteredImpl[T]('q, 'f) }
+
+    inline def delete: action.DeleteAction[T] =
+      ${ QueryStepMacro.deleteFilteredImpl[T]('q) }
+  }
+
+  // ========== MappedQuery Extensions ==========
+
+  extension [R](q: query.MappedQuery[R]) {
+
+    inline def sortBy[S](inline f: R => S): query.SortedQuery[R] =
+      ${ QueryStepMacro.sortByMappedImpl[R, S]('q, 'f, '{ false }, '{ SortNulls.Default }) }
+
+    inline def sortByDesc[S](inline f: R => S): query.SortedQuery[R] =
+      ${ QueryStepMacro.sortByMappedImpl[R, S]('q, 'f, '{ true }, '{ SortNulls.Default }) }
+
+    inline def orderBy[S](inline f: R => S): query.SortedQuery[R] =
+      sortBy(f)
+
+    inline def orderByDesc[S](inline f: R => S): query.SortedQuery[R] =
+      sortByDesc(f)
+  }
+
+  // ========== DistinctQuery Extensions ==========
+
+  extension [T](q: query.DistinctQuery[T]) {
+
+    inline def sortBy[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByDistinctImpl[T, R]('q, 'f, '{ false }, '{ SortNulls.Default }) }
+
+    inline def sortByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      ${ QueryStepMacro.sortByDistinctImpl[T, R]('q, 'f, '{ true }, '{ SortNulls.Default }) }
+
+    inline def orderBy[R](inline f: T => R): query.SortedQuery[T] =
+      sortBy(f)
+
+    inline def orderByDesc[R](inline f: T => R): query.SortedQuery[T] =
+      sortByDesc(f)
+  }
+
+  // ========== InsertAction Extensions ==========
+
+  extension [T <: Product](a: action.InsertAction[T]) {
+
+    inline def returningGenerated[R](inline f: T => R): action.InsertReturning[R] =
+      ${ QueryStepMacro.returningImpl[T, R]('a, 'f) }
+  }
 }

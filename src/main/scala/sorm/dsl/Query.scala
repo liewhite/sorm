@@ -1,20 +1,19 @@
-package zio.jooq.dsl
+package sorm.dsl
 
-import org.jooq.SQLDialect
+import sorm.dialect.{Dialect, H2Dialect}
+import sorm.query.TableQuery
+import sorm.`macro`.QueryStepMacro
+import sorm.connection.{DbContext, Transaction}
+import sorm.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
-import zio.jooq.query.TableQuery
-import zio.jooq.`macro`.QueryStepMacro
-import zio.jooq.context.DbContext
-import zio.jooq.transaction.Transaction
-import zio.jooq.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
 
 /** Query Builder - carries dialect configuration, serves as query entry point */
-class Query(val dialect: SQLDialect) {
+class Query(val dialect: Dialect) {
 
   /** Query entry point - expands to TableQuery[T] at compile time */
-  inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T]('this) }
+  inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T] }
 
   /** Run a block within a transaction using this Query's dialect
     *
@@ -30,7 +29,9 @@ class Query(val dialect: SQLDialect) {
     * }}}
     */
   def transaction[R, A](block: ZIO[R & DbContext, SQLException, A]): ZIO[R & DataSource, SQLException, A] =
-    Transaction.run(dialect)(block)
+    ZIO.serviceWithZIO[DataSource] { ds =>
+      Transaction.run(ds, dialect)(block)
+    }
 
   /** Run with savepoint support within a transaction */
   def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext, SQLException, A]): ZIO[R & DbContext, SQLException, A] =
@@ -81,17 +82,13 @@ class Query(val dialect: SQLDialect) {
 
   /** Execute DDL statements */
   def executeDDL(ddls: List[String]): ZIO[DataSource, SQLException, Unit] =
-    SchemaOps.executeDDL(dialect, ddls)
+    SchemaOps.executeDDL(ddls)
 }
 
 object Query {
 
-  def apply(dialect: SQLDialect): Query = new Query(dialect)
+  def apply(dialect: Dialect): Query = new Query(dialect)
 
   // Predefined common dialects
-  val postgres: Query = Query(SQLDialect.POSTGRES)
-  val mysql: Query = Query(SQLDialect.MYSQL)
-  val h2: Query = Query(SQLDialect.H2)
-  val sqlite: Query = Query(SQLDialect.SQLITE)
-  val default: Query = Query(SQLDialect.DEFAULT)
+  val h2: Query = Query(H2Dialect)
 }

@@ -1,4 +1,4 @@
-package zio.jooq
+package sorm
 
 import zio.*
 import zio.test.*
@@ -9,10 +9,14 @@ import org.h2.jdbcx.JdbcDataSource
 import java.sql.Connection
 
 // Import annotations and codecs
-import zio.jooq.annotation.{table, column, autoIncrement, pk, index}
-import zio.jooq.codec.Decoder
-import zio.jooq.dsl.*
-import zio.jooq.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
+import sorm.annotation.{table, column, autoIncrement, pk, index}
+import sorm.codec.Decoder
+import sorm.dsl.*
+import sorm.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
+import sorm.dialect.H2Dialect
+
+// Provide default dialect for .sql calls
+given sorm.dialect.Dialect = H2Dialect
 
 // Test entity with explicit annotations
 @table("USERS")
