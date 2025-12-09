@@ -1,0 +1,162 @@
+package sorm.ast
+
+/** SQL 语句 AST */
+sealed trait Statement {
+  /** 此语句需要的方言特性 */
+  def requiredFeatures: Set[Feature] = Set.empty
+}
+
+// ========== SELECT ==========
+
+/** SELECT 语句 */
+case class SelectStmt(
+  columns: List[SelectColumn],
+  from: FromClause,
+  where: Option[ValueExpr] = None,
+  groupBy: List[ColumnRef] = Nil,
+  having: Option[ValueExpr] = None,
+  orderBy: List[OrderByClause] = Nil,
+  limit: Option[Int] = None,
+  offset: Option[Int] = None,
+  distinct: Boolean = false
+) extends Statement {
+  override def requiredFeatures: Set[Feature] = {
+    var features = Set.empty[Feature]
+    if limit.isDefined || offset.isDefined then
+      features += Feature.LimitOffset
+    if orderBy.exists(_.nullsHandling != NullsHandling.Default) then
+      features += Feature.NullsFirstLast
+    features
+  }
+}
+
+/** SELECT 列 */
+sealed trait SelectColumn
+
+/** 所有列 (*) */
+case class AllColumns(table: Option[String] = None) extends SelectColumn
+
+/** 表达式列 */
+case class ExprColumn(
+  expr: ValueExpr,
+  alias: Option[String] = None
+) extends SelectColumn
+
+/** FROM 子句 */
+sealed trait FromClause
+
+/** 表引用 */
+case class TableRef(
+  name: String,
+  alias: Option[String] = None
+) extends FromClause
+
+/** JOIN 子句 */
+case class JoinClause(
+  left: FromClause,
+  right: FromClause,
+  joinType: JoinType,
+  on: ValueExpr
+) extends FromClause
+
+/** 子查询作为 FROM */
+case class SubqueryFrom(
+  query: SelectStmt,
+  alias: String
+) extends FromClause
+
+/** JOIN 类型 */
+enum JoinType:
+  case Inner, Left, Right, Full, Cross
+
+/** ORDER BY 子句 */
+case class OrderByClause(
+  expr: ValueExpr,
+  direction: SortDirection = SortDirection.Asc,
+  nullsHandling: NullsHandling = NullsHandling.Default
+)
+
+/** 排序方向 */
+enum SortDirection:
+  case Asc, Desc
+
+/** NULL 值处理 */
+enum NullsHandling:
+  case Default, NullsFirst, NullsLast
+
+// ========== INSERT ==========
+
+/** INSERT 语句 */
+case class InsertStmt(
+  table: String,
+  columns: List[String],
+  values: List[List[ValueExpr]],
+  returning: Option[List[String]] = None
+) extends Statement {
+  override def requiredFeatures: Set[Feature] =
+    if returning.isDefined then Set(Feature.Returning) else Set.empty
+}
+
+// ========== UPDATE ==========
+
+/** UPDATE 语句 */
+case class UpdateStmt(
+  table: String,
+  assignments: List[(String, ValueExpr)],
+  where: Option[ValueExpr] = None,
+  returning: Option[List[String]] = None
+) extends Statement {
+  override def requiredFeatures: Set[Feature] =
+    if returning.isDefined then Set(Feature.Returning) else Set.empty
+}
+
+// ========== DELETE ==========
+
+/** DELETE 语句 */
+case class DeleteStmt(
+  table: String,
+  where: Option[ValueExpr] = None,
+  returning: Option[List[String]] = None
+) extends Statement {
+  override def requiredFeatures: Set[Feature] =
+    if returning.isDefined then Set(Feature.Returning) else Set.empty
+}
+
+// ========== DDL ==========
+
+/** CREATE TABLE 语句 */
+case class CreateTableStmt(
+  table: String,
+  columns: List[ColumnDef],
+  primaryKey: Option[List[String]] = None,
+  ifNotExists: Boolean = false
+) extends Statement
+
+/** 列定义 */
+case class ColumnDef(
+  name: String,
+  dataType: DataType,
+  nullable: Boolean = true,
+  autoIncrement: Boolean = false,
+  defaultValue: Option[ValueExpr] = None
+)
+
+/** SQL 数据类型 */
+enum DataType:
+  case Integer
+  case BigInt
+  case SmallInt
+  case Decimal(precision: Int, scale: Int)
+  case Real
+  case DoublePrecision
+  case Boolean
+  case Varchar(length: Int)
+  case Text
+  case Date
+  case Time
+  case Timestamp
+  case TimestampWithTimezone
+  case Uuid
+  case Bytea
+  case Json
+  case Jsonb

@@ -122,7 +122,7 @@ object SchemaDiff {
   /** Drop primary key constraint */
   case class DropPrimaryKey(tableName: String) extends SchemaDiff {
     def toSql(dialect: SQLDialect): String = dialect match {
-      case SQLDialect.MYSQL =>
+      case SQLDialect.MYSQL | SQLDialect.H2 =>
         s"ALTER TABLE ${quoteName(tableName, dialect)} DROP PRIMARY KEY"
       case _ =>
         s"ALTER TABLE ${quoteName(tableName, dialect)} DROP CONSTRAINT ${tableName}_pkey"
@@ -160,13 +160,35 @@ object SchemaDiff {
         //   diffs = diffs :+ DropColumn(expected.name, col.name)
         // }
 
-        // Columns to alter (type or nullability changed)
+        // Columns to alter (type, nullability, or auto-increment changed)
         expected.columns.filter(c => actualColNames.contains(c.name)).foreach { expectedCol =>
           actualTable.column(expectedCol.name).foreach { actualCol =>
-            if (expectedCol.sqlType != actualCol.sqlType || expectedCol.nullable != actualCol.nullable) {
+            if (expectedCol.sqlType != actualCol.sqlType ||
+                expectedCol.nullable != actualCol.nullable ||
+                expectedCol.autoIncrement != actualCol.autoIncrement ||
+                expectedCol.defaultValue != actualCol.defaultValue) {
               diffs = diffs :+ AlterColumn(expected.name, expectedCol)
             }
           }
+        }
+
+        // Check primary key
+        (expected.primaryKey, actualTable.primaryKey) match {
+          case (None, Some(_)) =>
+            // Expected has no PK, actual has PK - drop it
+            diffs = diffs :+ DropPrimaryKey(expected.name)
+          case (Some(expectedPk), None) =>
+            // Expected has PK, actual has none - add it
+            diffs = diffs :+ AddPrimaryKey(expected.name, expectedPk)
+          case (Some(expectedPk), Some(actualPk)) =>
+            // Both have PK, compare column lists
+            if (expectedPk != actualPk) {
+              // PK changed - need to drop and recreate
+              diffs = diffs :+ DropPrimaryKey(expected.name)
+              diffs = diffs :+ AddPrimaryKey(expected.name, expectedPk)
+            }
+          case (None, None) =>
+            // Neither has PK, nothing to do
         }
 
         // Check indexes
