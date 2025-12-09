@@ -208,7 +208,7 @@ object QueryExecutor {
 
   // ========== 参数设置 ==========
 
-  private def setParameters(ps: PreparedStatement, params: List[Any]): Unit = {
+  private[sorm] def setParameters(ps: PreparedStatement, params: List[Any]): Unit = {
     params.zipWithIndex.foreach { case (param, idx) =>
       val jdbcIdx = idx + 1
       param match {
