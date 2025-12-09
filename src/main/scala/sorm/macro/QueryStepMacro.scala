@@ -4,8 +4,8 @@ import scala.quoted.*
 import sorm.ast.*
 import sorm.query.*
 import sorm.codec.Decoder
-import zio.jooq.annotation.{table, column, autoIncrement}
-import zio.jooq.dsl.SortNulls
+import sorm.annotation.{table, column, autoIncrement}
+import sorm.dsl.SortNulls
 
 /** Macro implementations for Query Step types
   *

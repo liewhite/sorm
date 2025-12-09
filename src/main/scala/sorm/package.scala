@@ -1,0 +1,64 @@
+package object sorm {
+  // Re-export commonly used types for convenience
+
+  // Annotations
+  type table = annotation.table
+  type column = annotation.column
+  type pk = annotation.pk
+  type index = annotation.index
+  type autoIncrement = annotation.autoIncrement
+
+  // DSL
+  val SortNulls = dsl.SortNulls
+  inline def lift[T](inline value: T): T = dsl.lift(value)
+  inline def liftQuery[T](inline values: Iterable[T]): Iterable[T] = dsl.liftQuery(values)
+
+  // Query types (when using new sorm package directly)
+  type TableQuery[T] = query.TableQuery[T]
+  type FilteredQuery[T] = query.FilteredQuery[T]
+  type MappedQuery[T] = query.MappedQuery[T]
+  type SortedQuery[T] = query.SortedQuery[T]
+  type LimitedQuery[T] = query.LimitedQuery[T]
+  type DistinctQuery[T] = query.DistinctQuery[T]
+  type AggregateQuery[T] = query.AggregateQuery[T]
+  type GroupedQuery[T, K] = query.GroupedQuery[T, K]
+  type GroupedAggregateQuery[T] = query.GroupedAggregateQuery[T]
+
+  // Action types
+  type InsertAction[T] = action.InsertAction[T]
+  type UpdateAction[T] = action.UpdateAction[T]
+  type DeleteAction[T] = action.DeleteAction[T]
+  type InsertReturning[T] = action.InsertReturning[T]
+
+  // Connection
+  type DbContext = connection.DbContext
+  val DbContext = connection.DbContext
+  val ConnectionPool = connection.ConnectionPool
+  val Transaction = connection.Transaction
+  type PoolConfig = connection.PoolConfig
+  val PoolConfig = connection.PoolConfig
+
+  // Codec
+  type Decoder[T] = codec.Decoder[T]
+  val Decoder = codec.Decoder
+  type Encoder[T] = codec.Encoder[T]
+  val Encoder = codec.Encoder
+  type FieldEncoder[T] = codec.FieldEncoder[T]
+  val FieldEncoder = codec.FieldEncoder
+
+  // Dialect
+  type Dialect = dialect.Dialect
+  val H2Dialect = dialect.H2Dialect
+
+  // Schema
+  type TableDef = schema.TableDef
+  val TableDef = schema.TableDef
+  type ColumnDef = schema.ColumnDef
+  val ColumnDef = schema.ColumnDef
+  type SqlType = schema.SqlType
+  val SqlType = schema.SqlType
+  type SchemaDiff = schema.SchemaDiff
+  val SchemaDiff = schema.SchemaDiff
+  type MigrationResult = schema.MigrationResult
+  val MigrationResult = schema.MigrationResult
+}

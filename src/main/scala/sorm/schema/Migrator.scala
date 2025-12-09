@@ -5,7 +5,7 @@ import sorm.dialect.Dialect
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
-import zio.jooq.annotation.*
+import sorm.annotation.*
 
 /** Macro implementations for schema operations */
 object SchemaMacro {
