@@ -1,6 +1,6 @@
 import sorm.query.*
 import sorm.action.*
-import sorm.`macro`.QueryStepMacro
+import sorm.`macro`.{QueryStepMacro, AggregateMacro}
 import sorm.dsl.SortNulls
 
 package object sorm {
@@ -104,19 +104,19 @@ package object sorm {
       ${ QueryStepMacro.groupByTableImpl[T, K]('q, 'f) }
 
     inline def count: query.AggregateQuery[Long] =
-      ${ QueryStepMacro.countTableImpl[T]('q) }
+      ${ AggregateMacro.countTableImpl[T]('q) }
 
     inline def sum[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
-      ${ QueryStepMacro.sumTableImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.sumTableImpl[T, R]('q, 'f) }
 
     inline def avg[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
-      ${ QueryStepMacro.avgTableImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.avgTableImpl[T, R]('q, 'f) }
 
     inline def min[R](inline f: T => R): query.AggregateQuery[Option[R]] =
-      ${ QueryStepMacro.minTableImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.minTableImpl[T, R]('q, 'f) }
 
     inline def max[R](inline f: T => R): query.AggregateQuery[Option[R]] =
-      ${ QueryStepMacro.maxTableImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.maxTableImpl[T, R]('q, 'f) }
 
     inline def insert(inline value: T): action.InsertAction[T] =
       ${ QueryStepMacro.insertTableImpl[T]('q, 'value) }
@@ -160,19 +160,19 @@ package object sorm {
       ${ QueryStepMacro.groupByFilteredImpl[T, K]('q, 'f) }
 
     inline def count: query.AggregateQuery[Long] =
-      ${ QueryStepMacro.countFilteredImpl[T]('q) }
+      ${ AggregateMacro.countFilteredImpl[T]('q) }
 
     inline def sum[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
-      ${ QueryStepMacro.sumFilteredImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.sumFilteredImpl[T, R]('q, 'f) }
 
     inline def avg[R](inline f: T => R): query.AggregateQuery[Option[BigDecimal]] =
-      ${ QueryStepMacro.avgFilteredImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.avgFilteredImpl[T, R]('q, 'f) }
 
     inline def min[R](inline f: T => R): query.AggregateQuery[Option[R]] =
-      ${ QueryStepMacro.minFilteredImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.minFilteredImpl[T, R]('q, 'f) }
 
     inline def max[R](inline f: T => R): query.AggregateQuery[Option[R]] =
-      ${ QueryStepMacro.maxFilteredImpl[T, R]('q, 'f) }
+      ${ AggregateMacro.maxFilteredImpl[T, R]('q, 'f) }
 
     inline def update(inline f: T => T): action.UpdateAction[T] =
       ${ QueryStepMacro.updateFilteredImpl[T]('q, 'f) }
@@ -221,19 +221,19 @@ package object sorm {
 
     /** Type-safe sum aggregation on grouped query */
     inline def sum[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[BigDecimal])] =
-      ${ QueryStepMacro.sumGroupedImpl[T, K, R]('q, 'f) }
+      ${ AggregateMacro.sumGroupedImpl[T, K, R]('q, 'f) }
 
     /** Type-safe avg aggregation on grouped query */
     inline def avg[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[BigDecimal])] =
-      ${ QueryStepMacro.avgGroupedImpl[T, K, R]('q, 'f) }
+      ${ AggregateMacro.avgGroupedImpl[T, K, R]('q, 'f) }
 
     /** Type-safe min aggregation on grouped query */
     inline def min[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[R])] =
-      ${ QueryStepMacro.minGroupedImpl[T, K, R]('q, 'f) }
+      ${ AggregateMacro.minGroupedImpl[T, K, R]('q, 'f) }
 
     /** Type-safe max aggregation on grouped query */
     inline def max[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[R])] =
-      ${ QueryStepMacro.maxGroupedImpl[T, K, R]('q, 'f) }
+      ${ AggregateMacro.maxGroupedImpl[T, K, R]('q, 'f) }
   }
 
   // ========== InsertAction Extensions ==========
