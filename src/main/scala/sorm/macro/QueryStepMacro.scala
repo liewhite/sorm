@@ -376,10 +376,6 @@ object QueryStepMacro {
       case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case Apply(Apply(TypeApply(Select(_, "lift"), _), List(value)), _) =>
-        '{ sorm.ast.Literal(${ value.asExpr }) }
-      case Apply(TypeApply(Select(_, "lift"), _), List(value)) =>
-        '{ sorm.ast.Literal(${ value.asExpr }) }
       case _ =>
         '{ sorm.ast.Literal(${ term.asExpr }) }
     }
@@ -728,13 +724,6 @@ object QueryStepMacro {
       case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-
-      case Apply(TypeApply(Select(_, "lift"), _), List(value)) =>
-        '{ sorm.ast.Literal(${ value.asExpr }) }
-
-      case Apply(Apply(TypeApply(Select(_, "lift"), _), List(value)), _) =>
-        '{ sorm.ast.Literal(${ value.asExpr }) }
-
       case _ =>
         '{ sorm.ast.Literal(${ term.asExpr }) }
     }

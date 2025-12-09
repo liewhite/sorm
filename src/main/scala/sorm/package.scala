@@ -12,8 +12,6 @@ package object sorm {
   val SortNulls = dsl.SortNulls
   type Query = dsl.Query
   val Query = dsl.Query
-  inline def lift[T](inline value: T): T = dsl.lift(value)
-  inline def liftQuery[T](inline values: Iterable[T]): Iterable[T] = dsl.liftQuery(values)
 
   // Query types
   type TableQuery[T <: Product] = query.TableQuery[T]
