@@ -762,4 +762,335 @@ object QueryStepMacro {
         report.errorAndAbort(s"Cannot parse expression: ${expr.asTerm.show}")
     }
   }
+
+  // ========== DML Implementations ==========
+
+  import sorm.action.{InsertAction, UpdateAction, DeleteAction, InsertReturning}
+  import sorm.codec.Encoder
+
+  /** Implement insert on TableQuery */
+  def insertTableImpl[T <: Product: Type](
+    queryExpr: Expr[TableQuery[T]],
+    valueExpr: Expr[T]
+  )(using Quotes): Expr[InsertAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
+    val columnNames = columns.map(_.dbName)
+
+    // Build field value extractors at compile time
+    val fieldValueExprs: List[Expr[ValueExpr]] = columns.map { col =>
+      val allColumns = schema.columns
+      val idx = allColumns.indexWhere(_.scalaName == col.scalaName)
+      val fieldSym = TypeRepr.of[T].typeSymbol.caseFields(idx)
+      val fieldType = fieldSym.tree match {
+        case vd: ValDef => vd.tpt.tpe
+        case _ => report.errorAndAbort(s"Cannot get field type")
+      }
+      fieldType.asType match {
+        case '[ft] =>
+          val encoder = Expr.summon[Encoder[ft]].getOrElse {
+            report.errorAndAbort(s"No Encoder for ${fieldType.show}")
+          }
+          '{
+            val v = $valueExpr
+            sorm.ast.Literal($encoder.toParam(${ Select('{ v }.asTerm, fieldSym).asExprOf[ft] }))
+          }
+      }
+    }
+
+    '{
+      val stmt = InsertStmt(
+        table = ${ Expr(tableName) },
+        columns = ${ Expr.ofList(columnNames.map(Expr(_))) },
+        values = List(${ Expr.ofList(fieldValueExprs) })
+      )
+      InsertAction[T](stmt)
+    }
+  }
+
+  /** Implement insertAll on TableQuery */
+  def insertAllTableImpl[T <: Product: Type](
+    queryExpr: Expr[TableQuery[T]],
+    valuesExpr: Expr[Iterable[T]]
+  )(using Quotes): Expr[InsertAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val columns = schema.columns.filterNot(_.isAutoIncrement)
+    val columnNames = columns.map(_.dbName)
+
+    // Build field extractors that produce encoded values
+    val fieldExtractors: List[Expr[T => Any]] = columns.map { col =>
+      val fieldSym = TypeRepr.of[T].typeSymbol.caseFields.find(_.name == col.scalaName).getOrElse {
+        report.errorAndAbort(s"Cannot find field ${col.scalaName}")
+      }
+      val fieldType = fieldSym.tree match {
+        case vd: ValDef => vd.tpt.tpe
+        case _ => report.errorAndAbort(s"Cannot get field type for ${col.scalaName}")
+      }
+      fieldType.asType match {
+        case '[ft] =>
+          val encoder = Expr.summon[Encoder[ft]].getOrElse {
+            report.errorAndAbort(s"No Encoder for ${fieldType.show}")
+          }
+          '{ (v: T) => $encoder.toParam(${ Select('{ v }.asTerm, fieldSym).asExprOf[ft] }) }
+      }
+    }
+
+    '{
+      val values = $valuesExpr
+      val extractors: List[T => Any] = ${ Expr.ofList(fieldExtractors) }
+      val colNames: List[String] = ${ Expr.ofList(columnNames.map(Expr(_))) }
+
+      val valuesList = values.toList
+      if (valuesList.isEmpty) {
+        InsertAction.noOp[T](${ Expr(tableName) })
+      } else {
+        val rowValues: List[List[ValueExpr]] = valuesList.map { v =>
+          extractors.map(ext => sorm.ast.Literal(ext(v)))
+        }
+        val stmt = InsertStmt(
+          table = ${ Expr(tableName) },
+          columns = colNames,
+          values = rowValues
+        )
+        InsertAction[T](stmt)
+      }
+    }
+  }
+
+  /** Implement update on TableQuery using copy syntax */
+  def updateTableImpl[T <: Product: Type](
+    queryExpr: Expr[TableQuery[T]],
+    copyExpr: Expr[T => T]
+  )(using Quotes): Expr[UpdateAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val assignments = parseCopyAssignmentsToAST[T](copyExpr, schema)
+
+    if assignments.isEmpty then
+      report.errorAndAbort("update requires at least one field assignment in copy()")
+
+    '{
+      val stmt = UpdateStmt(
+        table = ${ Expr(tableName) },
+        assignments = ${ Expr.ofList(assignments.map { case (name, valExpr) =>
+          '{ (${ Expr(name) }, $valExpr) }
+        }) },
+        where = None
+      )
+      UpdateAction[T](stmt)
+    }
+  }
+
+  /** Implement update on FilteredQuery using copy syntax */
+  def updateFilteredImpl[T <: Product: Type](
+    queryExpr: Expr[FilteredQuery[T]],
+    copyExpr: Expr[T => T]
+  )(using Quotes): Expr[UpdateAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+    val assignments = parseCopyAssignmentsToAST[T](copyExpr, schema)
+
+    if assignments.isEmpty then
+      report.errorAndAbort("update requires at least one field assignment in copy()")
+
+    '{
+      val q = $queryExpr
+      val stmt = UpdateStmt(
+        table = ${ Expr(tableName) },
+        assignments = ${ Expr.ofList(assignments.map { case (name, valExpr) =>
+          '{ (${ Expr(name) }, $valExpr) }
+        }) },
+        where = Some(q.getCondition)
+      )
+      UpdateAction[T](stmt)
+    }
+  }
+
+  /** Implement delete on TableQuery */
+  def deleteTableImpl[T <: Product: Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[DeleteAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+
+    '{
+      val stmt = DeleteStmt(
+        table = ${ Expr(tableName) },
+        where = None
+      )
+      DeleteAction[T](stmt)
+    }
+  }
+
+  /** Implement delete on FilteredQuery */
+  def deleteFilteredImpl[T <: Product: Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[DeleteAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val tableName = schema.tableName
+
+    '{
+      val q = $queryExpr
+      val stmt = DeleteStmt(
+        table = ${ Expr(tableName) },
+        where = Some(q.getCondition)
+      )
+      DeleteAction[T](stmt)
+    }
+  }
+
+  /** Implement returningGenerated on InsertAction */
+  def returningImpl[T <: Product: Type, R: Type](
+    actionExpr: Expr[InsertAction[T]],
+    fieldExpr: Expr[T => R]
+  )(using Quotes): Expr[InsertReturning[R]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+
+    val decoder = Expr.summon[Decoder[R]].getOrElse {
+      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+    }
+
+    '{
+      val a = $actionExpr
+      val originalStmt = a.getStmt
+      val newStmt = originalStmt.copy(returning = Some(List(${ Expr(fieldName) })))
+      InsertReturning[R](newStmt, $decoder)
+    }
+  }
+
+  // ========== Copy Assignment Parsing for UPDATE ==========
+
+  /** Parse copy lambda (e.g., u => u.copy(name = "new")) into AST assignments */
+  private def parseCopyAssignmentsToAST[T: Type](
+    expr: Expr[T => T],
+    schema: TableSchemaInfo
+  )(using Quotes): List[(String, Expr[ValueExpr])] = {
+    import quotes.reflect.*
+
+    def unwrap(term: Term): Term = term match {
+      case Inlined(_, _, inner) => unwrap(inner)
+      case other => other
+    }
+
+    def extractLambda(term: Term): Option[(String, Term)] = term match {
+      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
+        Some((valDef.name, body))
+      case Block(_, Lambda(List(valDef: ValDef), body)) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case Lambda(List(valDef: ValDef), body) =>
+        Some((valDef.name, body.asInstanceOf[Term]))
+      case _ => None
+    }
+
+    val unwrapped = unwrap(expr.asTerm)
+    extractLambda(unwrapped) match {
+      case Some((paramName, body)) =>
+        parseCopyBodyToAST(body, paramName, schema)
+      case None =>
+        report.errorAndAbort(s"Cannot parse update expression: ${expr.asTerm.show}")
+    }
+  }
+
+  private def parseCopyBodyToAST(using Quotes)(
+    body: quotes.reflect.Term,
+    paramName: String,
+    schema: TableSchemaInfo
+  ): List[(String, Expr[ValueExpr])] = {
+    import quotes.reflect.*
+
+    body match {
+      case Apply(Select(Ident(name), "copy"), args) if name == paramName =>
+        extractNamedArgsToAST(args, schema)
+
+      case Apply(Apply(TypeApply(Select(Ident(name), "copy"), _), args), _) if name == paramName =>
+        extractNamedArgsToAST(args, schema)
+
+      case Apply(Apply(Select(Ident(name), "copy"), args), _) if name == paramName =>
+        extractNamedArgsToAST(args, schema)
+
+      case Inlined(_, _, inner) =>
+        parseCopyBodyToAST(inner, paramName, schema)
+
+      case _ =>
+        report.errorAndAbort(
+          s"update expects copy syntax like: u => u.copy(field = value). Got: ${body.show}"
+        )
+    }
+  }
+
+  private def extractNamedArgsToAST(using Quotes)(
+    args: List[quotes.reflect.Term],
+    schema: TableSchemaInfo
+  ): List[(String, Expr[ValueExpr])] = {
+    import quotes.reflect.*
+
+    val fieldNames = schema.columns.map(_.scalaName)
+
+    args.zipWithIndex.flatMap { case (arg, idx) =>
+      arg match {
+        case NamedArg(name, value) =>
+          val dbName = schema.columns.find(_.scalaName == name)
+            .map(_.dbName)
+            .getOrElse(toSnakeCase(name))
+          Some((dbName, extractValueToASTLiteral(value)))
+
+        case term if !isDefaultPlaceholder(term) =>
+          if idx < fieldNames.size then
+            val scalaName = fieldNames(idx)
+            val dbName = schema.columns.find(_.scalaName == scalaName)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(scalaName))
+            Some((dbName, extractValueToASTLiteral(term)))
+          else
+            None
+
+        case _ => None
+      }
+    }
+  }
+
+  private def isDefaultPlaceholder(using Quotes)(term: quotes.reflect.Term): Boolean = {
+    import quotes.reflect.*
+
+    term match {
+      case Select(_, name) if name.contains("copy$default$") => true
+      case Apply(Select(_, name), _) if name.contains("copy$default$") => true
+      case _ => false
+    }
+  }
+
+  private def extractValueToASTLiteral(using Quotes)(term: quotes.reflect.Term): Expr[ValueExpr] = {
+    import quotes.reflect.*
+
+    term match {
+      case quotes.reflect.Literal(IntConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(LongConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(DoubleConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+
+      case Apply(TypeApply(Select(_, "lift"), _), List(value)) =>
+        '{ sorm.ast.Literal(${ value.asExpr }) }
+
+      case Apply(Apply(TypeApply(Select(_, "lift"), _), List(value)), _) =>
+        '{ sorm.ast.Literal(${ value.asExpr }) }
+
+      case _ =>
+        '{ sorm.ast.Literal(${ term.asExpr }) }
+    }
+  }
 }
