@@ -40,7 +40,7 @@ object QueryStepMacro {
   // ========== Filter Implementation ==========
 
   /** Implement filter on TableQuery - returns FilteredQuery with AST */
-  def filterTableImpl[T: Type](
+  def filterTableImpl[T <: Product : Type](
     queryExpr: Expr[TableQuery[T]],
     predicateExpr: Expr[T => Boolean]
   )(using Quotes): Expr[FilteredQuery[T]] = {
@@ -63,7 +63,7 @@ object QueryStepMacro {
   // ========== Map Implementation ==========
 
   /** Implement map on TableQuery - returns MappedQuery with AST */
-  def mapTableImpl[T: Type, R: Type](
+  def mapTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     projectionExpr: Expr[T => R]
   )(using Quotes): Expr[MappedQuery[R]] = {
@@ -89,7 +89,7 @@ object QueryStepMacro {
   }
 
   /** Implement map on FilteredQuery - returns MappedQuery with AST */
-  def mapFilteredImpl[T: Type, R: Type](
+  def mapFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     projectionExpr: Expr[T => R]
   )(using Quotes): Expr[MappedQuery[R]] = {
@@ -117,7 +117,7 @@ object QueryStepMacro {
   // ========== SortBy Implementation ==========
 
   /** Implement sortBy on TableQuery - returns SortedQuery with AST */
-  def sortByTableImpl[T: Type, R: Type](
+  def sortByTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     orderExpr: Expr[T => R],
     descExpr: Expr[Boolean],
@@ -146,7 +146,7 @@ object QueryStepMacro {
   }
 
   /** Implement sortBy on FilteredQuery - returns SortedQuery with AST */
-  def sortByFilteredImpl[T: Type, R: Type](
+  def sortByFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     orderExpr: Expr[T => R],
     descExpr: Expr[Boolean],
@@ -238,7 +238,7 @@ object QueryStepMacro {
   // ========== GroupBy Implementation ==========
 
   /** Implement groupBy on TableQuery */
-  def groupByTableImpl[T: Type, K: Type](
+  def groupByTableImpl[T <: Product : Type, K: Type](
     queryExpr: Expr[TableQuery[T]],
     keyExpr: Expr[T => K]
   )(using Quotes): Expr[GroupedQuery[T, K]] = {
@@ -262,7 +262,7 @@ object QueryStepMacro {
   }
 
   /** Implement groupBy on FilteredQuery */
-  def groupByFilteredImpl[T: Type, K: Type](
+  def groupByFilteredImpl[T <: Product : Type, K: Type](
     queryExpr: Expr[FilteredQuery[T]],
     keyExpr: Expr[T => K]
   )(using Quotes): Expr[GroupedQuery[T, K]] = {

@@ -39,7 +39,7 @@ case class GroupByInfo(
 object Aggregatable {
 
   /** TableQuery 的聚合能力 */
-  given [T]: Aggregatable[TableQuery[T]] with {
+  given [T <: Product]: Aggregatable[TableQuery[T]] with {
     type Source = T
     type AggResult[R] = AggregateQuery[R]
 
@@ -52,7 +52,7 @@ object Aggregatable {
   }
 
   /** FilteredQuery 的聚合能力 */
-  given [T]: Aggregatable[FilteredQuery[T]] with {
+  given [T <: Product]: Aggregatable[FilteredQuery[T]] with {
     type Source = T
     type AggResult[R] = AggregateQuery[R]
 
@@ -65,7 +65,7 @@ object Aggregatable {
   }
 
   /** GroupedQuery 的聚合能力 */
-  given [T, K]: Aggregatable[GroupedQuery[T, K]] with {
+  given [T <: Product, K]: Aggregatable[GroupedQuery[T, K]] with {
     type Source = T
     type AggResult[R] = GroupedAggregateQuery[(K, R)]
 

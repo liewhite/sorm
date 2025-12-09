@@ -16,7 +16,7 @@ object AggregateMacro {
   // ========== 通用辅助方法 ==========
 
   /** 提取字段名并调用 AggregateBuilder 方法（带字段参数）*/
-  private def buildFieldAggregate[Q: Type, T: Type, R: Type, Result: Type](
+  private def buildFieldAggregate[Q: Type, T <: Product : Type, R: Type, Result: Type](
     queryExpr: Expr[Q],
     fieldExpr: Expr[T => R],
     builderCall: (Expr[Q], Expr[String]) => Expr[Result]
@@ -27,7 +27,7 @@ object AggregateMacro {
   }
 
   /** 提取字段名、Decoder 并调用 AggregateBuilder 方法（用于 MIN/MAX）*/
-  private def buildFieldAggregateWithDecoder[Q: Type, T: Type, R: Type, Result: Type](
+  private def buildFieldAggregateWithDecoder[Q: Type, T <: Product : Type, R: Type, Result: Type](
     queryExpr: Expr[Q],
     fieldExpr: Expr[T => R],
     builderCall: (Expr[Q], Expr[String], Expr[Decoder[R]]) => Expr[Result]
@@ -44,11 +44,11 @@ object AggregateMacro {
   // ========== COUNT (不需要字段) ==========
 
   /** COUNT on TableQuery */
-  def countTableImpl[T: Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
+  def countTableImpl[T <: Product : Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
     '{ AggregateBuilder.count($queryExpr) }
 
   /** COUNT on FilteredQuery */
-  def countFilteredImpl[T: Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
+  def countFilteredImpl[T <: Product : Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
     '{ AggregateBuilder.count($queryExpr) }
 
   /** COUNT on GroupedQuery - 保持原有实现，因为返回类型不同 */
@@ -57,7 +57,7 @@ object AggregateMacro {
   // ========== SUM ==========
 
   /** SUM on TableQuery */
-  def sumTableImpl[T: Type, R: Type](
+  def sumTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
@@ -67,7 +67,7 @@ object AggregateMacro {
     )
 
   /** SUM on FilteredQuery */
-  def sumFilteredImpl[T: Type, R: Type](
+  def sumFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
@@ -77,7 +77,7 @@ object AggregateMacro {
     )
 
   /** SUM on GroupedQuery */
-  def sumGroupedImpl[T: Type, K: Type, R: Type](
+  def sumGroupedImpl[T <: Product : Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] =
@@ -89,7 +89,7 @@ object AggregateMacro {
   // ========== AVG ==========
 
   /** AVG on TableQuery */
-  def avgTableImpl[T: Type, R: Type](
+  def avgTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
@@ -99,7 +99,7 @@ object AggregateMacro {
     )
 
   /** AVG on FilteredQuery */
-  def avgFilteredImpl[T: Type, R: Type](
+  def avgFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
@@ -109,7 +109,7 @@ object AggregateMacro {
     )
 
   /** AVG on GroupedQuery */
-  def avgGroupedImpl[T: Type, K: Type, R: Type](
+  def avgGroupedImpl[T <: Product : Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] =
@@ -121,7 +121,7 @@ object AggregateMacro {
   // ========== MIN ==========
 
   /** MIN on TableQuery */
-  def minTableImpl[T: Type, R: Type](
+  def minTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
@@ -131,7 +131,7 @@ object AggregateMacro {
     )
 
   /** MIN on FilteredQuery */
-  def minFilteredImpl[T: Type, R: Type](
+  def minFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
@@ -141,7 +141,7 @@ object AggregateMacro {
     )
 
   /** MIN on GroupedQuery */
-  def minGroupedImpl[T: Type, K: Type, R: Type](
+  def minGroupedImpl[T <: Product : Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] =
@@ -153,7 +153,7 @@ object AggregateMacro {
   // ========== MAX ==========
 
   /** MAX on TableQuery */
-  def maxTableImpl[T: Type, R: Type](
+  def maxTableImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
@@ -163,7 +163,7 @@ object AggregateMacro {
     )
 
   /** MAX on FilteredQuery */
-  def maxFilteredImpl[T: Type, R: Type](
+  def maxFilteredImpl[T <: Product : Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
@@ -173,7 +173,7 @@ object AggregateMacro {
     )
 
   /** MAX on GroupedQuery */
-  def maxGroupedImpl[T: Type, K: Type, R: Type](
+  def maxGroupedImpl[T <: Product : Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] =

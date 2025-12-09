@@ -4,6 +4,8 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.dsl.SortNulls
+import sorm.`macro`.QueryStepMacro
 import zio.*
 import java.sql.SQLException
 
@@ -33,7 +35,21 @@ final class MappedQuery[R](
 
   // ========== SELECT Operations ==========
 
-  // sortBy is implemented via macro extension
+  /** Sort by field ascending */
+  inline def sortBy[S](inline f: R => S): SortedQuery[R] =
+    ${ QueryStepMacro.sortByMappedImpl[R, S]('{ this }, 'f, '{ false }, '{ SortNulls.Default }) }
+
+  /** Sort by field descending */
+  inline def sortByDesc[S](inline f: R => S): SortedQuery[R] =
+    ${ QueryStepMacro.sortByMappedImpl[R, S]('{ this }, 'f, '{ true }, '{ SortNulls.Default }) }
+
+  /** Alias for sortBy */
+  inline def orderBy[S](inline f: R => S): SortedQuery[R] =
+    sortBy(f)
+
+  /** Alias for sortByDesc */
+  inline def orderByDesc[S](inline f: R => S): SortedQuery[R] =
+    sortByDesc(f)
 
   /** Limit number of results */
   def take(n: Int): LimitedQuery[R] = new LimitedQuery(

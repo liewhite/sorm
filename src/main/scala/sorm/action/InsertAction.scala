@@ -5,6 +5,7 @@ import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.query.QueryExecutor
+import sorm.`macro`.QueryStepMacro
 import zio.*
 import java.sql.SQLException
 
@@ -12,7 +13,7 @@ import java.sql.SQLException
   *
   * Stores InsertStmt AST instead of jOOQ builder.
   */
-final class InsertAction[T](
+final class InsertAction[T <: Product](
   private[sorm] val _stmt: InsertStmt,
   private[sorm] val isNoOp: Boolean = false
 ) {
@@ -35,6 +36,10 @@ final class InsertAction[T](
     if isNoOp then ZIO.succeed(0L)
     else QueryExecutor.executeInsert(_stmt)
 
+  /** Return generated key field */
+  inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
+    ${ QueryStepMacro.returningImpl[T, R]('{ this }, 'f) }
+
   /** Get returning columns */
   def getReturningColumns: Option[List[String]] = _stmt.returning
 
@@ -45,9 +50,9 @@ final class InsertAction[T](
 }
 
 object InsertAction {
-  def apply[T](stmt: InsertStmt): InsertAction[T] =
+  def apply[T <: Product](stmt: InsertStmt): InsertAction[T] =
     new InsertAction[T](stmt)
 
-  def noOp[T](tableName: String): InsertAction[T] =
+  def noOp[T <: Product](tableName: String): InsertAction[T] =
     new InsertAction[T](InsertStmt(tableName, Nil, Nil), isNoOp = true)
 }

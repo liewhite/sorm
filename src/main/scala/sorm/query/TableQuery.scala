@@ -4,6 +4,9 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.dsl.SortNulls
+import sorm.action.*
+import sorm.`macro`.{QueryStepMacro, AggregateMacro}
 import zio.*
 import java.sql.SQLException
 
@@ -21,7 +24,7 @@ import java.sql.SQLException
   * - update (whole table - dangerous!)
   * - delete (whole table - dangerous!)
   */
-final class TableQuery[T](
+final class TableQuery[T <: Product](
   private[sorm] val tableName: String,
   private[sorm] val columns: List[String],
   private[sorm] val _decoder: Decoder[T]
@@ -38,21 +41,41 @@ final class TableQuery[T](
 
   // ========== SELECT Operations ==========
 
-  /** Filter records - adds WHERE clause
-    *
-    * Note: This method is implemented by macro to parse the predicate.
-    * The actual filtering logic is generated at compile time.
-    */
-  // filter is implemented via macro extension in package.scala
+  /** Filter records - adds WHERE clause */
+  inline def filter(inline p: T => Boolean): FilteredQuery[T] =
+    ${ QueryStepMacro.filterTableImpl[T]('{ this }, 'p) }
 
-  /** Map to different type - projection
-    *
-    * Note: This method is implemented by macro to parse the projection.
-    */
-  // map is implemented via macro extension in package.scala
+  /** Alias for filter */
+  inline def where(inline p: T => Boolean): FilteredQuery[T] =
+    filter(p)
+
+  /** Map to different type - projection */
+  inline def map[R](inline f: T => R): MappedQuery[R] =
+    ${ QueryStepMacro.mapTableImpl[T, R]('{ this }, 'f) }
 
   /** Sort by field ascending */
-  // sortBy is implemented via macro extension in package.scala
+  inline def sortBy[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.Default }) }
+
+  /** Sort by field descending */
+  inline def sortByDesc[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ true }, '{ SortNulls.Default }) }
+
+  /** Alias for sortBy */
+  inline def orderBy[R](inline f: T => R): SortedQuery[T] =
+    sortBy(f)
+
+  /** Alias for sortByDesc */
+  inline def orderByDesc[R](inline f: T => R): SortedQuery[T] =
+    sortByDesc(f)
+
+  /** Sort with NULL values first */
+  inline def sortByNullsFirst[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsFirst }) }
+
+  /** Sort with NULL values last */
+  inline def sortByNullsLast[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsLast }) }
 
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
@@ -72,13 +95,49 @@ final class TableQuery[T](
     _decoder
   )
 
-  // ========== Aggregate Methods (return AggregateQuery) ==========
+  /** Group by key */
+  inline def groupBy[K](inline f: T => K): GroupedQuery[T, K] =
+    ${ QueryStepMacro.groupByTableImpl[T, K]('{ this }, 'f) }
 
-  // count, sum, avg, min, max are implemented via macro extension
+  // ========== Aggregate Methods ==========
+
+  /** Count records */
+  inline def count: AggregateQuery[Long] =
+    ${ AggregateMacro.countTableImpl[T]('{ this }) }
+
+  /** Sum of field */
+  inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
+    ${ AggregateMacro.sumTableImpl[T, R]('{ this }, 'f) }
+
+  /** Average of field */
+  inline def avg[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
+    ${ AggregateMacro.avgTableImpl[T, R]('{ this }, 'f) }
+
+  /** Minimum value */
+  inline def min[R](inline f: T => R): AggregateQuery[Option[R]] =
+    ${ AggregateMacro.minTableImpl[T, R]('{ this }, 'f) }
+
+  /** Maximum value */
+  inline def max[R](inline f: T => R): AggregateQuery[Option[R]] =
+    ${ AggregateMacro.maxTableImpl[T, R]('{ this }, 'f) }
 
   // ========== Write Operations ==========
 
-  // insert, insertAll, update, delete are implemented via macro extension
+  /** Insert single record */
+  inline def insert(inline value: T): InsertAction[T] =
+    ${ QueryStepMacro.insertTableImpl[T]('{ this }, 'value) }
+
+  /** Insert multiple records */
+  inline def insertAll(inline values: Iterable[T]): InsertAction[T] =
+    ${ QueryStepMacro.insertAllTableImpl[T]('{ this }, 'values) }
+
+  /** Update all records (dangerous!) */
+  inline def update(inline f: T => T): UpdateAction[T] =
+    ${ QueryStepMacro.updateTableImpl[T]('{ this }, 'f) }
+
+  /** Delete all records (dangerous!) */
+  inline def delete: DeleteAction[T] =
+    ${ QueryStepMacro.deleteTableImpl[T]('{ this }) }
 
   // ========== Internal Accessors ==========
 
@@ -88,7 +147,7 @@ final class TableQuery[T](
 }
 
 object TableQuery {
-  def apply[T](
+  def apply[T <: Product](
     tableName: String,
     columns: List[String],
     decoder: Decoder[T]

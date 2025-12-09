@@ -4,6 +4,7 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.`macro`.AggregateMacro
 import zio.*
 import java.sql.SQLException
 
@@ -21,7 +22,7 @@ import java.sql.SQLException
   * - distinct
   * - update/delete
   */
-final class GroupedQuery[T, K](
+final class GroupedQuery[T <: Product, K](
   private[sorm] val tableName: String,
   private[sorm] val groupFields: List[String],
   private[sorm] val whereCondition: Option[ValueExpr],
@@ -31,7 +32,7 @@ final class GroupedQuery[T, K](
 
   /** Add HAVING clause */
   def having(condition: ValueExpr): GroupedQuery[T, K] =
-    new GroupedQuery(tableName, groupFields, whereCondition, Some(condition), keyDecoder)
+    new GroupedQuery[T, K](tableName, groupFields, whereCondition, Some(condition), keyDecoder)
 
   /** Grouped COUNT(*) - returns GroupedAggregateQuery[(K, Long)] */
   def count: GroupedAggregateQuery[(K, Long)] = {
@@ -40,8 +41,21 @@ final class GroupedQuery[T, K](
     GroupedAggregateQuery[(K, Long)](stmt, decoder)
   }
 
-  // Note: sum, avg, min, max methods are implemented via type-safe macro extensions
-  // in package.scala using lambda syntax: groupBy(_.field).sum(_.anotherField)
+  /** Type-safe sum aggregation on grouped query */
+  inline def sum[R](inline f: T => R): GroupedAggregateQuery[(K, Option[BigDecimal])] =
+    ${ AggregateMacro.sumGroupedImpl[T, K, R]('{ this }, 'f) }
+
+  /** Type-safe avg aggregation on grouped query */
+  inline def avg[R](inline f: T => R): GroupedAggregateQuery[(K, Option[BigDecimal])] =
+    ${ AggregateMacro.avgGroupedImpl[T, K, R]('{ this }, 'f) }
+
+  /** Type-safe min aggregation on grouped query */
+  inline def min[R](inline f: T => R): GroupedAggregateQuery[(K, Option[R])] =
+    ${ AggregateMacro.minGroupedImpl[T, K, R]('{ this }, 'f) }
+
+  /** Type-safe max aggregation on grouped query */
+  inline def max[R](inline f: T => R): GroupedAggregateQuery[(K, Option[R])] =
+    ${ AggregateMacro.maxGroupedImpl[T, K, R]('{ this }, 'f) }
 
   // ========== Internal Helpers ==========
 
@@ -75,7 +89,7 @@ final class GroupedQuery[T, K](
 }
 
 object GroupedQuery {
-  def apply[T, K](
+  def apply[T <: Product, K](
     tableName: String,
     groupFields: List[String],
     whereCondition: Option[ValueExpr],

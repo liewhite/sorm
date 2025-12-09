@@ -4,6 +4,8 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.dsl.SortNulls
+import sorm.`macro`.QueryStepMacro
 import zio.*
 import java.sql.SQLException
 
@@ -33,7 +35,21 @@ final class DistinctQuery[T](
 
   // ========== SELECT Operations ==========
 
-  // sortBy is implemented via macro extension
+  /** Sort by field ascending */
+  inline def sortBy[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByDistinctImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.Default }) }
+
+  /** Sort by field descending */
+  inline def sortByDesc[R](inline f: T => R): SortedQuery[T] =
+    ${ QueryStepMacro.sortByDistinctImpl[T, R]('{ this }, 'f, '{ true }, '{ SortNulls.Default }) }
+
+  /** Alias for sortBy */
+  inline def orderBy[R](inline f: T => R): SortedQuery[T] =
+    sortBy(f)
+
+  /** Alias for sortByDesc */
+  inline def orderByDesc[R](inline f: T => R): SortedQuery[T] =
+    sortByDesc(f)
 
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
