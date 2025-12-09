@@ -13,6 +13,34 @@ object AggregateMacro {
 
   import MacroHelpers.*
 
+  // ========== 通用辅助方法 ==========
+
+  /** 提取字段名并调用 AggregateBuilder 方法（带字段参数）*/
+  private def buildFieldAggregate[Q: Type, T: Type, R: Type, Result: Type](
+    queryExpr: Expr[Q],
+    fieldExpr: Expr[T => R],
+    builderCall: (Expr[Q], Expr[String]) => Expr[Result]
+  )(using Quotes): Expr[Result] = {
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+    builderCall(queryExpr, Expr(fieldName))
+  }
+
+  /** 提取字段名、Decoder 并调用 AggregateBuilder 方法（用于 MIN/MAX）*/
+  private def buildFieldAggregateWithDecoder[Q: Type, T: Type, R: Type, Result: Type](
+    queryExpr: Expr[Q],
+    fieldExpr: Expr[T => R],
+    builderCall: (Expr[Q], Expr[String], Expr[Decoder[R]]) => Expr[Result]
+  )(using Quotes): Expr[Result] = {
+    import quotes.reflect.*
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+    val decoder = Expr.summon[Decoder[R]].getOrElse {
+      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+    }
+    builderCall(queryExpr, Expr(fieldName), decoder)
+  }
+
   // ========== COUNT (不需要字段) ==========
 
   /** COUNT on TableQuery */
@@ -32,31 +60,31 @@ object AggregateMacro {
   def sumTableImpl[T: Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.sum($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFieldAggregate[TableQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.sum($q, $f) }
+    )
 
   /** SUM on FilteredQuery */
   def sumFilteredImpl[T: Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.sum($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFieldAggregate[FilteredQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.sum($q, $f) }
+    )
 
   /** SUM on GroupedQuery */
   def sumGroupedImpl[T: Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.sum($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] =
+    buildFieldAggregate[GroupedQuery[T, K], T, R, GroupedAggregateQuery[(K, Option[BigDecimal])]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.sum($q, $f) }
+    )
 
   // ========== AVG ==========
 
@@ -64,31 +92,31 @@ object AggregateMacro {
   def avgTableImpl[T: Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.avg($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFieldAggregate[TableQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.avg($q, $f) }
+    )
 
   /** AVG on FilteredQuery */
   def avgFilteredImpl[T: Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.avg($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
+    buildFieldAggregate[FilteredQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.avg($q, $f) }
+    )
 
   /** AVG on GroupedQuery */
   def avgGroupedImpl[T: Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    '{ AggregateBuilder.avg($queryExpr, ${ Expr(fieldName) }) }
-  }
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] =
+    buildFieldAggregate[GroupedQuery[T, K], T, R, GroupedAggregateQuery[(K, Option[BigDecimal])]](
+      queryExpr, fieldExpr,
+      (q, f) => '{ AggregateBuilder.avg($q, $f) }
+    )
 
   // ========== MIN ==========
 
@@ -96,43 +124,31 @@ object AggregateMacro {
   def minTableImpl[T: Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[R]]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.min($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[R]]] =
+    buildFieldAggregateWithDecoder[TableQuery[T], T, R, AggregateQuery[Option[R]]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.min($q, $f, $dec) }
+    )
 
   /** MIN on FilteredQuery */
   def minFilteredImpl[T: Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[R]]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.min($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[R]]] =
+    buildFieldAggregateWithDecoder[FilteredQuery[T], T, R, AggregateQuery[Option[R]]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.min($q, $f, $dec) }
+    )
 
   /** MIN on GroupedQuery */
   def minGroupedImpl[T: Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.min($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] =
+    buildFieldAggregateWithDecoder[GroupedQuery[T, K], T, R, GroupedAggregateQuery[(K, Option[R])]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.min($q, $f, $dec) }
+    )
 
   // ========== MAX ==========
 
@@ -140,41 +156,29 @@ object AggregateMacro {
   def maxTableImpl[T: Type, R: Type](
     queryExpr: Expr[TableQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[R]]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.max($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[R]]] =
+    buildFieldAggregateWithDecoder[TableQuery[T], T, R, AggregateQuery[Option[R]]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.max($q, $f, $dec) }
+    )
 
   /** MAX on FilteredQuery */
   def maxFilteredImpl[T: Type, R: Type](
     queryExpr: Expr[FilteredQuery[T]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[AggregateQuery[Option[R]]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.max($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[AggregateQuery[Option[R]]] =
+    buildFieldAggregateWithDecoder[FilteredQuery[T], T, R, AggregateQuery[Option[R]]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.max($q, $f, $dec) }
+    )
 
   /** MAX on GroupedQuery */
   def maxGroupedImpl[T: Type, K: Type, R: Type](
     queryExpr: Expr[GroupedQuery[T, K]],
     fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
-    import quotes.reflect.*
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val decoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-    '{ AggregateBuilder.max($queryExpr, ${ Expr(fieldName) }, $decoder) }
-  }
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] =
+    buildFieldAggregateWithDecoder[GroupedQuery[T, K], T, R, GroupedAggregateQuery[(K, Option[R])]](
+      queryExpr, fieldExpr,
+      (q, f, dec) => '{ AggregateBuilder.max($q, $f, $dec) }
+    )
 }

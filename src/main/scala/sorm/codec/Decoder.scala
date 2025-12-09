@@ -30,6 +30,16 @@ object Decoder {
 
   // ========== 基础类型 ==========
 
+  /** Null 处理策略说明：
+    * - 基础类型（Int, Long, Boolean 等）：返回默认值（0, false）
+    * - 引用类型（String, BigDecimal 等）：返回 null
+    * - 对于可能为 null 的列，应使用 Option[T] 类型
+    *
+    * 注意：这种不一致性是为了兼容 JDBC 的行为，未来可能统一为：
+    * - 非空列用 T（如果为 null 则抛出异常）
+    * - 可空列用 Option[T]
+    */
+
   given Decoder[Int] = (rs, i) => {
     val v = rs.getInt(i + 1)
     if rs.wasNull() then 0 else v

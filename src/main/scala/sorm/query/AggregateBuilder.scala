@@ -10,22 +10,24 @@ import sorm.codec.Decoder
   */
 object AggregateBuilder {
 
-  // ========== Option[BigDecimal] Decoder for SUM/AVG ==========
+  // ========== 基础 Decoder ==========
 
-  private val optionBigDecimalDecoder: Decoder[Option[BigDecimal]] =
-    new Decoder[Option[BigDecimal]] {
-      def decode(rs: java.sql.ResultSet, index: Int): Option[BigDecimal] = {
-        val v = rs.getBigDecimal(index + 1)
-        if (rs.wasNull()) None else Option(v).map(BigDecimal(_))
-      }
+  /** BigDecimal Decoder - 用于生成 Option[BigDecimal] */
+  private val bigDecimalDecoder: Decoder[BigDecimal] =
+    new Decoder[BigDecimal] {
+      def decode(rs: java.sql.ResultSet, index: Int): BigDecimal =
+        BigDecimal(rs.getBigDecimal(index + 1))
     }
 
-  // ========== Long Decoder for COUNT ==========
-
+  /** Long Decoder - 用于 COUNT */
   private val longDecoder: Decoder[Long] =
     new Decoder[Long] {
       def decode(rs: java.sql.ResultSet, index: Int): Long = rs.getLong(index + 1)
     }
+
+  /** Option[BigDecimal] Decoder - 通过通用工厂生成 */
+  private val optionBigDecimalDecoder: Decoder[Option[BigDecimal]] =
+    createOptionDecoder(bigDecimalDecoder)
 
   // ========== Unified Aggregate Methods ==========
 
