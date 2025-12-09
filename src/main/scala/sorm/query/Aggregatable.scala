@@ -34,20 +34,7 @@ trait Aggregatable[Q] {
 case class GroupByInfo(
   fields: List[String],
   keyDecoder: Decoder[?]
-) {
-  /** 创建 (Key, Value) tuple decoder */
-  def createTupleDecoder[V](valueDecoder: Decoder[V]): Decoder[?] = {
-    val kDec = keyDecoder
-    new Decoder[(Any, V)] {
-      def decode(rs: java.sql.ResultSet, index: Int): (Any, V) = {
-        val key = kDec.decode(rs, index)
-        val value = valueDecoder.decode(rs, index + kDec.arity)
-        (key, value)
-      }
-      override def arity: Int = kDec.arity + valueDecoder.arity
-    }
-  }
-}
+)
 
 object Aggregatable {
 

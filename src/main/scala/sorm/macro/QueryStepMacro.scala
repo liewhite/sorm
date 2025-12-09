@@ -4,7 +4,6 @@ import scala.quoted.*
 import sorm.ast.*
 import sorm.query.*
 import sorm.codec.Decoder
-import sorm.annotation.{table, column, autoIncrement}
 import sorm.dsl.SortNulls
 
 /** Macro implementations for Query Step types
@@ -13,46 +12,7 @@ import sorm.dsl.SortNulls
   */
 object QueryStepMacro {
 
-  // ========== Schema Reading Utilities ==========
-
-  private case class TableSchemaInfo(tableName: String, columns: List[ColumnSchemaInfo]) {
-    def columnNames: List[String] = columns.map(_.dbName)
-  }
-  private case class ColumnSchemaInfo(scalaName: String, dbName: String, isAutoIncrement: Boolean = false)
-
-  private def readSchema[T: Type](using Quotes): TableSchemaInfo = {
-    import quotes.reflect.*
-
-    val sym = TypeRepr.of[T].typeSymbol
-
-    if !sym.flags.is(Flags.Case) then
-      report.errorAndAbort(s"${sym.name} must be a case class")
-
-    val tableName = sym.annotations.collectFirst {
-      case Apply(Select(New(tpt), _), List(Literal(StringConstant(name))))
-        if tpt.tpe =:= TypeRepr.of[table] => name
-    }.getOrElse(toSnakeCase(sym.name))
-
-    val constructorParams = sym.primaryConstructor.paramSymss.flatten
-
-    val columns = constructorParams.map { param =>
-      val colName = param.annotations.collectFirst {
-        case Apply(Select(New(tpt), _), List(Literal(StringConstant(name))))
-          if tpt.tpe =:= TypeRepr.of[column] => name
-      }.getOrElse(toSnakeCase(param.name))
-
-      val isAutoInc = param.annotations.exists { ann =>
-        ann.tpe =:= TypeRepr.of[autoIncrement]
-      }
-
-      ColumnSchemaInfo(param.name, colName, isAutoInc)
-    }
-
-    TableSchemaInfo(tableName, columns)
-  }
-
-  private def toSnakeCase(name: String): String =
-    name.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase
+  import MacroHelpers.{readSchema, toSnakeCase, unwrap, extractLambda, extractFieldName, extractFieldNameSimple, TableSchemaInfo, ColumnSchemaInfo}
 
   // ========== TableQuery Creation ==========
 
@@ -223,7 +183,7 @@ object QueryStepMacro {
   )(using Quotes): Expr[SortedQuery[R]] = {
     import quotes.reflect.*
 
-    val fieldName = extractMappedFieldName[R, S](orderExpr)
+    val fieldName = extractFieldNameSimple[R, S](orderExpr)
 
     '{
       val q = $queryExpr
@@ -326,172 +286,11 @@ object QueryStepMacro {
     }
   }
 
-  // ========== GroupedQuery Aggregate Implementations ==========
-
-  /** Implement sum on GroupedQuery - type-safe version */
-  def sumGroupedImpl[T: Type, K: Type, R: Type](
-    queryExpr: Expr[GroupedQuery[T, K]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-
-    '{
-      val q = $queryExpr
-      val groupFields = q.getGroupFields
-      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
-      val stmt = SelectStmt(
-        columns = groupByColumns :+ ExprColumn(Sum(ColumnRef(${ Expr(fieldName) })), Some("agg")),
-        from = TableRef(q.getTableName),
-        where = q.getWhereCondition,
-        groupBy = groupFields.map(ColumnRef(_))
-      )
-      val keyDecoder = q.getKeyDecoder
-      val tupleDecoder = new Decoder[(K, Option[BigDecimal])] {
-        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[BigDecimal]) = {
-          val key = keyDecoder.decode(rs, index)
-          val v = rs.getBigDecimal(index + keyDecoder.arity + 1)
-          val value = if (rs.wasNull()) None else Option(v).map(BigDecimal(_))
-          (key, value)
-        }
-        override def arity: Int = keyDecoder.arity + 1
-      }
-      GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, tupleDecoder)
-    }
-  }
-
-  /** Implement avg on GroupedQuery - type-safe version */
-  def avgGroupedImpl[T: Type, K: Type, R: Type](
-    queryExpr: Expr[GroupedQuery[T, K]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-
-    '{
-      val q = $queryExpr
-      val groupFields = q.getGroupFields
-      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
-      val stmt = SelectStmt(
-        columns = groupByColumns :+ ExprColumn(Avg(ColumnRef(${ Expr(fieldName) })), Some("agg")),
-        from = TableRef(q.getTableName),
-        where = q.getWhereCondition,
-        groupBy = groupFields.map(ColumnRef(_))
-      )
-      val keyDecoder = q.getKeyDecoder
-      val tupleDecoder = new Decoder[(K, Option[BigDecimal])] {
-        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[BigDecimal]) = {
-          val key = keyDecoder.decode(rs, index)
-          val v = rs.getBigDecimal(index + keyDecoder.arity + 1)
-          val value = if (rs.wasNull()) None else Option(v).map(BigDecimal(_))
-          (key, value)
-        }
-        override def arity: Int = keyDecoder.arity + 1
-      }
-      GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, tupleDecoder)
-    }
-  }
-
-  /** Implement min on GroupedQuery - type-safe version */
-  def minGroupedImpl[T: Type, K: Type, R: Type](
-    queryExpr: Expr[GroupedQuery[T, K]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val valueDecoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-
-    '{
-      val q = $queryExpr
-      val groupFields = q.getGroupFields
-      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
-      val stmt = SelectStmt(
-        columns = groupByColumns :+ ExprColumn(Min(ColumnRef(${ Expr(fieldName) })), Some("agg")),
-        from = TableRef(q.getTableName),
-        where = q.getWhereCondition,
-        groupBy = groupFields.map(ColumnRef(_))
-      )
-      val keyDecoder = q.getKeyDecoder
-      val vDec = $valueDecoder
-      val tupleDecoder = new Decoder[(K, Option[R])] {
-        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[R]) = {
-          val key = keyDecoder.decode(rs, index)
-          val v = rs.getObject(index + keyDecoder.arity + 1)
-          val value = if (v == null) None else Some(vDec.decode(rs, index + keyDecoder.arity))
-          (key, value)
-        }
-        override def arity: Int = keyDecoder.arity + 1
-      }
-      GroupedAggregateQuery[(K, Option[R])](stmt, tupleDecoder)
-    }
-  }
-
-  /** Implement max on GroupedQuery - type-safe version */
-  def maxGroupedImpl[T: Type, K: Type, R: Type](
-    queryExpr: Expr[GroupedQuery[T, K]],
-    fieldExpr: Expr[T => R]
-  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val fieldName = extractFieldName[T, R](fieldExpr, schema)
-    val valueDecoder = Expr.summon[Decoder[R]].getOrElse {
-      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-    }
-
-    '{
-      val q = $queryExpr
-      val groupFields = q.getGroupFields
-      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
-      val stmt = SelectStmt(
-        columns = groupByColumns :+ ExprColumn(Max(ColumnRef(${ Expr(fieldName) })), Some("agg")),
-        from = TableRef(q.getTableName),
-        where = q.getWhereCondition,
-        groupBy = groupFields.map(ColumnRef(_))
-      )
-      val keyDecoder = q.getKeyDecoder
-      val vDec = $valueDecoder
-      val tupleDecoder = new Decoder[(K, Option[R])] {
-        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[R]) = {
-          val key = keyDecoder.decode(rs, index)
-          val v = rs.getObject(index + keyDecoder.arity + 1)
-          val value = if (v == null) None else Some(vDec.decode(rs, index + keyDecoder.arity))
-          (key, value)
-        }
-        override def arity: Int = keyDecoder.arity + 1
-      }
-      GroupedAggregateQuery[(K, Option[R])](stmt, tupleDecoder)
-    }
-  }
-
   // ========== Helper Methods ==========
 
   /** Parse condition lambda into AST ValueExpr */
   private def parseConditionToAST[T: Type](predicateExpr: Expr[T => Boolean], schema: TableSchemaInfo)(using Quotes): Expr[ValueExpr] = {
     import quotes.reflect.*
-
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
 
     val unwrapped = unwrap(predicateExpr.asTerm)
     extractLambda(unwrapped) match {
@@ -590,21 +389,6 @@ object QueryStepMacro {
   private def parseProjectionFields[T: Type, R: Type](projectionExpr: Expr[T => R], schema: TableSchemaInfo)(using Quotes): List[String] = {
     import quotes.reflect.*
 
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
-
     val unwrapped = unwrap(projectionExpr.asTerm)
     extractLambda(unwrapped) match {
       case Some((paramName, body)) =>
@@ -639,81 +423,6 @@ object QueryStepMacro {
     }
   }
 
-  private def extractFieldName[T: Type, R: Type](expr: Expr[T => R], schema: TableSchemaInfo)(using Quotes): String = {
-    import quotes.reflect.*
-
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
-
-    val unwrapped = unwrap(expr.asTerm)
-    extractLambda(unwrapped) match {
-      case Some((paramName, body)) =>
-        body match {
-          case Select(Ident(name), fieldName) if name == paramName =>
-            schema.columns.find(_.scalaName == fieldName)
-              .map(_.dbName)
-              .getOrElse(toSnakeCase(fieldName))
-          case _ =>
-            report.errorAndAbort(s"Cannot extract field name from: ${body.show}")
-        }
-      case None =>
-        report.errorAndAbort(s"Cannot parse expression: ${expr.asTerm.show}")
-    }
-  }
-
-  /** Extract field name from MappedQuery projection (may be single value or tuple) */
-  private def extractMappedFieldName[R: Type, S: Type](expr: Expr[R => S])(using Quotes): String = {
-    import quotes.reflect.*
-
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
-
-    val unwrapped = unwrap(expr.asTerm)
-    extractLambda(unwrapped) match {
-      case Some((paramName, body)) =>
-        body match {
-          // Single field: _.field or v => v
-          case Select(Ident(name), fieldName) if name == paramName =>
-            toSnakeCase(fieldName)
-          // Identity: v => v (use first field for single-field projected type)
-          case Ident(name) if name == paramName =>
-            // For single value MappedQuery, we need the column name
-            // This is a bit tricky - for now just use the type name
-            toSnakeCase(Type.show[S].split('.').last)
-          // Tuple accessor: _._1, _._2, etc
-          case Select(Ident(name), accessor) if name == paramName && accessor.startsWith("_") =>
-            accessor
-          case _ =>
-            report.errorAndAbort(s"Cannot extract field name from mapped projection: ${body.show}")
-        }
-      case None =>
-        report.errorAndAbort(s"Cannot parse expression: ${expr.asTerm.show}")
-    }
-  }
 
   // ========== DML Implementations ==========
 
@@ -931,21 +640,6 @@ object QueryStepMacro {
     schema: TableSchemaInfo
   )(using Quotes): List[(String, Expr[ValueExpr])] = {
     import quotes.reflect.*
-
-    def unwrap(term: Term): Term = term match {
-      case Inlined(_, _, inner) => unwrap(inner)
-      case other => other
-    }
-
-    def extractLambda(term: Term): Option[(String, Term)] = term match {
-      case Block(List(DefDef(_, List(List(valDef: ValDef)), _, Some(body))), _) =>
-        Some((valDef.name, body))
-      case Block(_, Lambda(List(valDef: ValDef), body)) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case Lambda(List(valDef: ValDef), body) =>
-        Some((valDef.name, body.asInstanceOf[Term]))
-      case _ => None
-    }
 
     val unwrapped = unwrap(expr.asTerm)
     extractLambda(unwrapped) match {
