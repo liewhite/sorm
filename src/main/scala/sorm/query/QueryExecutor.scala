@@ -19,6 +19,31 @@ object QueryExecutor {
   ): ZIO[DbContext, SQLException, List[T]] =
     executeSelectWithParams(stmt, Nil, decoder)
 
+  /** 执行聚合查询，返回单个值
+    *
+    * 用于 AggregateQuery.execute - 聚合查询总是返回恰好一行
+    */
+  def executeAggregate[R](
+    stmt: SelectStmt,
+    decoder: Decoder[R]
+  ): ZIO[DbContext, SQLException, R] =
+    ZIO.serviceWithZIO[DbContext] { ctx =>
+      ctx.withConnection { conn =>
+        val rendered = ctx.dialect.render(stmt)
+        executeAggregateInternal(conn, rendered, decoder)
+      }
+    }
+
+  /** 执行分组聚合查询，返回列表
+    *
+    * 用于 GroupedAggregateQuery.execute - 每个分组返回一行
+    */
+  def executeGroupedAggregate[R](
+    stmt: SelectStmt,
+    decoder: Decoder[R]
+  ): ZIO[DbContext, SQLException, List[R]] =
+    executeSelect(stmt, decoder)  // 复用现有逻辑
+
   /** 执行 SELECT 语句 (带额外参数) */
   def executeSelectWithParams[T](
     stmt: SelectStmt,
@@ -60,6 +85,23 @@ object QueryExecutor {
         while rs.next() do
           buffer += decoder.decode(rs, 0)
         buffer.toList
+      } finally rs.close()
+    } finally ps.close()
+  }
+
+  /** 执行聚合查询的内部实现，返回单个值 */
+  private def executeAggregateInternal[R](
+    conn: Connection,
+    rendered: RenderedSQL,
+    decoder: Decoder[R]
+  ): R = {
+    val ps = conn.prepareStatement(rendered.sql)
+    try {
+      setParameters(ps, rendered.params)
+      val rs = ps.executeQuery()
+      try {
+        if rs.next() then decoder.decode(rs, 0)
+        else throw new SQLException("Aggregate query returned no rows")
       } finally rs.close()
     } finally ps.close()
   }

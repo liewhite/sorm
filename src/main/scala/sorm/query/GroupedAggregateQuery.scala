@@ -33,22 +33,7 @@ final class GroupedAggregateQuery[R](
 
   /** Execute and return the list of grouped aggregate values */
   def execute: ZIO[DbContext, SQLException, List[R]] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.render(_stmt)
-        val ps = conn.prepareStatement(rendered.sql)
-        try {
-          QueryExecutor.setParameters(ps, rendered.params)
-          val rs = ps.executeQuery()
-          try {
-            val buffer = collection.mutable.ListBuffer[R]()
-            while rs.next() do
-              buffer += _decoder.decode(rs, 0)
-            buffer.toList
-          } finally rs.close()
-        } finally ps.close()
-      }
-    }
+    QueryExecutor.executeGroupedAggregate(_stmt, _decoder)
 }
 
 object GroupedAggregateQuery {

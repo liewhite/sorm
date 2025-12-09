@@ -39,22 +39,14 @@ final class AggregateQuery[R](
     * - Long for COUNT: always returns a value
     * - Option[BigDecimal] for SUM/AVG: None for empty tables
     * - Option[R] for MIN/MAX: None for empty tables
+    *
+    * API Note: Unlike Executable[T] which provides execute/executeSingle/executeOption,
+    * AggregateQuery only provides execute because aggregates always return a single value.
+    * - No need for executeSingle: aggregates never return multiple rows
+    * - No need for executeOption: aggregates always return a row (use Option[T] type for nullable results)
     */
   def execute: ZIO[DbContext, SQLException, R] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.render(_stmt)
-        val ps = conn.prepareStatement(rendered.sql)
-        try {
-          QueryExecutor.setParameters(ps, rendered.params)
-          val rs = ps.executeQuery()
-          try {
-            if rs.next() then _decoder.decode(rs, 0)
-            else throw new SQLException("Aggregate query returned no rows")
-          } finally rs.close()
-        } finally ps.close()
-      }
-    }
+    QueryExecutor.executeAggregate(_stmt, _decoder)
 }
 
 object AggregateQuery {
