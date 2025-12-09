@@ -520,6 +520,152 @@ object QueryStepMacro {
     }
   }
 
+  // ========== GroupedQuery Aggregate Implementations ==========
+
+  /** Implement sum on GroupedQuery - type-safe version */
+  def sumGroupedImpl[T: Type, K: Type, R: Type](
+    queryExpr: Expr[GroupedQuery[T, K]],
+    fieldExpr: Expr[T => R]
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+
+    '{
+      val q = $queryExpr
+      val groupFields = q.getGroupFields
+      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
+      val stmt = SelectStmt(
+        columns = groupByColumns :+ ExprColumn(Sum(ColumnRef(${ Expr(fieldName) })), Some("agg")),
+        from = TableRef(q.getTableName),
+        where = q.getWhereCondition,
+        groupBy = groupFields.map(ColumnRef(_))
+      )
+      val keyDecoder = q.getKeyDecoder
+      val tupleDecoder = new Decoder[(K, Option[BigDecimal])] {
+        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[BigDecimal]) = {
+          val key = keyDecoder.decode(rs, index)
+          val v = rs.getBigDecimal(index + keyDecoder.arity + 1)
+          val value = if (rs.wasNull()) None else Option(v).map(BigDecimal(_))
+          (key, value)
+        }
+        override def arity: Int = keyDecoder.arity + 1
+      }
+      GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, tupleDecoder)
+    }
+  }
+
+  /** Implement avg on GroupedQuery - type-safe version */
+  def avgGroupedImpl[T: Type, K: Type, R: Type](
+    queryExpr: Expr[GroupedQuery[T, K]],
+    fieldExpr: Expr[T => R]
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[BigDecimal])]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+
+    '{
+      val q = $queryExpr
+      val groupFields = q.getGroupFields
+      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
+      val stmt = SelectStmt(
+        columns = groupByColumns :+ ExprColumn(Avg(ColumnRef(${ Expr(fieldName) })), Some("agg")),
+        from = TableRef(q.getTableName),
+        where = q.getWhereCondition,
+        groupBy = groupFields.map(ColumnRef(_))
+      )
+      val keyDecoder = q.getKeyDecoder
+      val tupleDecoder = new Decoder[(K, Option[BigDecimal])] {
+        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[BigDecimal]) = {
+          val key = keyDecoder.decode(rs, index)
+          val v = rs.getBigDecimal(index + keyDecoder.arity + 1)
+          val value = if (rs.wasNull()) None else Option(v).map(BigDecimal(_))
+          (key, value)
+        }
+        override def arity: Int = keyDecoder.arity + 1
+      }
+      GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, tupleDecoder)
+    }
+  }
+
+  /** Implement min on GroupedQuery - type-safe version */
+  def minGroupedImpl[T: Type, K: Type, R: Type](
+    queryExpr: Expr[GroupedQuery[T, K]],
+    fieldExpr: Expr[T => R]
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+    val valueDecoder = Expr.summon[Decoder[R]].getOrElse {
+      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+    }
+
+    '{
+      val q = $queryExpr
+      val groupFields = q.getGroupFields
+      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
+      val stmt = SelectStmt(
+        columns = groupByColumns :+ ExprColumn(Min(ColumnRef(${ Expr(fieldName) })), Some("agg")),
+        from = TableRef(q.getTableName),
+        where = q.getWhereCondition,
+        groupBy = groupFields.map(ColumnRef(_))
+      )
+      val keyDecoder = q.getKeyDecoder
+      val vDec = $valueDecoder
+      val tupleDecoder = new Decoder[(K, Option[R])] {
+        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[R]) = {
+          val key = keyDecoder.decode(rs, index)
+          val v = rs.getObject(index + keyDecoder.arity + 1)
+          val value = if (v == null) None else Some(vDec.decode(rs, index + keyDecoder.arity))
+          (key, value)
+        }
+        override def arity: Int = keyDecoder.arity + 1
+      }
+      GroupedAggregateQuery[(K, Option[R])](stmt, tupleDecoder)
+    }
+  }
+
+  /** Implement max on GroupedQuery - type-safe version */
+  def maxGroupedImpl[T: Type, K: Type, R: Type](
+    queryExpr: Expr[GroupedQuery[T, K]],
+    fieldExpr: Expr[T => R]
+  )(using Quotes): Expr[GroupedAggregateQuery[(K, Option[R])]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val fieldName = extractFieldName[T, R](fieldExpr, schema)
+    val valueDecoder = Expr.summon[Decoder[R]].getOrElse {
+      report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+    }
+
+    '{
+      val q = $queryExpr
+      val groupFields = q.getGroupFields
+      val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
+      val stmt = SelectStmt(
+        columns = groupByColumns :+ ExprColumn(Max(ColumnRef(${ Expr(fieldName) })), Some("agg")),
+        from = TableRef(q.getTableName),
+        where = q.getWhereCondition,
+        groupBy = groupFields.map(ColumnRef(_))
+      )
+      val keyDecoder = q.getKeyDecoder
+      val vDec = $valueDecoder
+      val tupleDecoder = new Decoder[(K, Option[R])] {
+        def decode(rs: java.sql.ResultSet, index: Int): (K, Option[R]) = {
+          val key = keyDecoder.decode(rs, index)
+          val v = rs.getObject(index + keyDecoder.arity + 1)
+          val value = if (v == null) None else Some(vDec.decode(rs, index + keyDecoder.arity))
+          (key, value)
+        }
+        override def arity: Int = keyDecoder.arity + 1
+      }
+      GroupedAggregateQuery[(K, Option[R])](stmt, tupleDecoder)
+    }
+  }
+
   // ========== Helper Methods ==========
 
   /** Parse condition lambda into AST ValueExpr */

@@ -517,6 +517,58 @@ object QuerySpec extends ZIOSpecDefault {
       )
     },
 
+    test("groupBy sum should aggregate by group with type-safe lambda") {
+      for {
+        _ <- initDb
+        // Group by age and sum age (trivial but tests API)
+        grouped <- query[User].groupBy(_.age).sum(_.age).execute
+      } yield assertTrue(
+        grouped.length == 3,
+        // Each group has one user, so sum equals the age itself
+        grouped.forall { case (age, sumOpt) => sumOpt.contains(BigDecimal(age)) }
+      )
+    },
+
+    test("groupBy avg should aggregate by group with type-safe lambda") {
+      for {
+        _ <- initDb
+        grouped <- query[User].groupBy(_.age).avg(_.age).execute
+      } yield assertTrue(
+        grouped.length == 3,
+        // Each group has one user, so avg equals the age itself
+        grouped.forall { case (age, avgOpt) => avgOpt.contains(BigDecimal(age)) }
+      )
+    },
+
+    test("groupBy min should aggregate by group with type-safe lambda") {
+      for {
+        _ <- initDb
+        grouped <- query[User].groupBy(_.age).min(_.age).execute
+      } yield assertTrue(
+        grouped.length == 3,
+        grouped.forall { case (age, minOpt) => minOpt.contains(age) }
+      )
+    },
+
+    test("groupBy max should aggregate by group with type-safe lambda") {
+      for {
+        _ <- initDb
+        grouped <- query[User].groupBy(_.age).max(_.age).execute
+      } yield assertTrue(
+        grouped.length == 3,
+        grouped.forall { case (age, maxOpt) => maxOpt.contains(age) }
+      )
+    },
+
+    test("filter then groupBy sum should work with type-safe lambda") {
+      for {
+        _ <- initDb
+        grouped <- query[User].filter(_.age >= 20).groupBy(_.age).sum(_.age).execute
+      } yield assertTrue(
+        grouped.length == 2  // ages 20 and 30
+      )
+    },
+
     // Empty table aggregate tests
     test("count on empty table should return 0") {
       for {

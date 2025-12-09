@@ -215,6 +215,27 @@ package object sorm {
       sortByDesc(f)
   }
 
+  // ========== GroupedQuery Extensions ==========
+
+  extension [T <: Product, K](q: query.GroupedQuery[T, K]) {
+
+    /** Type-safe sum aggregation on grouped query */
+    inline def sum[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[BigDecimal])] =
+      ${ QueryStepMacro.sumGroupedImpl[T, K, R]('q, 'f) }
+
+    /** Type-safe avg aggregation on grouped query */
+    inline def avg[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[BigDecimal])] =
+      ${ QueryStepMacro.avgGroupedImpl[T, K, R]('q, 'f) }
+
+    /** Type-safe min aggregation on grouped query */
+    inline def min[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[R])] =
+      ${ QueryStepMacro.minGroupedImpl[T, K, R]('q, 'f) }
+
+    /** Type-safe max aggregation on grouped query */
+    inline def max[R](inline f: T => R): query.GroupedAggregateQuery[(K, Option[R])] =
+      ${ QueryStepMacro.maxGroupedImpl[T, K, R]('q, 'f) }
+  }
+
   // ========== InsertAction Extensions ==========
 
   extension [T <: Product](a: action.InsertAction[T]) {

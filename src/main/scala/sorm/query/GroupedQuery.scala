@@ -40,33 +40,8 @@ final class GroupedQuery[T, K](
     GroupedAggregateQuery[(K, Long)](stmt, decoder)
   }
 
-  /** Grouped SUM - returns GroupedAggregateQuery[(K, Option[BigDecimal])] */
-  def sum(fieldName: String): GroupedAggregateQuery[(K, Option[BigDecimal])] = {
-    val stmt = buildAggregateStmt(ExprColumn(Sum(ColumnRef(fieldName)), Some("agg")))
-    val decoder = createTupleDecoder[Option[BigDecimal]]
-    GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, decoder)
-  }
-
-  /** Grouped AVG - returns GroupedAggregateQuery[(K, Option[BigDecimal])] */
-  def avg(fieldName: String): GroupedAggregateQuery[(K, Option[BigDecimal])] = {
-    val stmt = buildAggregateStmt(ExprColumn(Avg(ColumnRef(fieldName)), Some("agg")))
-    val decoder = createTupleDecoder[Option[BigDecimal]]
-    GroupedAggregateQuery[(K, Option[BigDecimal])](stmt, decoder)
-  }
-
-  /** Grouped MIN - returns GroupedAggregateQuery[(K, Option[R])] */
-  def min[R](fieldName: String)(using resultDecoder: Decoder[R]): GroupedAggregateQuery[(K, Option[R])] = {
-    val stmt = buildAggregateStmt(ExprColumn(Min(ColumnRef(fieldName)), Some("agg")))
-    val decoder = createTupleDecoder[Option[R]]
-    GroupedAggregateQuery[(K, Option[R])](stmt, decoder)
-  }
-
-  /** Grouped MAX - returns GroupedAggregateQuery[(K, Option[R])] */
-  def max[R](fieldName: String)(using resultDecoder: Decoder[R]): GroupedAggregateQuery[(K, Option[R])] = {
-    val stmt = buildAggregateStmt(ExprColumn(Max(ColumnRef(fieldName)), Some("agg")))
-    val decoder = createTupleDecoder[Option[R]]
-    GroupedAggregateQuery[(K, Option[R])](stmt, decoder)
-  }
+  // Note: sum, avg, min, max methods are implemented via type-safe macro extensions
+  // in package.scala using lambda syntax: groupBy(_.field).sum(_.anotherField)
 
   // ========== Internal Helpers ==========
 
