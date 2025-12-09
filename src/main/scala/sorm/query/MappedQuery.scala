@@ -21,19 +21,13 @@ import java.sql.SQLException
   * - groupBy (need original columns)
   */
 final class MappedQuery[R](
-  private[sorm] val tableName: String,
-  private[sorm] val selectedColumns: List[String],
-  private[sorm] val condition: Option[ValueExpr],
+  private val baseStmt: SelectStmt,
   private[sorm] val _decoder: Decoder[R]
 ) extends Executable[R] {
 
   // ========== Executable Implementation ==========
 
-  override def stmt: SelectStmt = SelectStmt(
-    columns = selectedColumns.map(c => ExprColumn(ColumnRef(c))),
-    from = TableRef(tableName),
-    where = condition
-  )
+  override def stmt: SelectStmt = baseStmt
 
   override def decoder: Decoder[R] = _decoder
 
@@ -43,35 +37,47 @@ final class MappedQuery[R](
 
   /** Limit number of results */
   def take(n: Int): LimitedQuery[R] = new LimitedQuery(
-    stmt.copy(limit = Some(n)),
+    baseStmt.copy(limit = Some(n)),
     _decoder
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[R] = new LimitedQuery(
-    stmt.copy(offset = Some(n)),
+    baseStmt.copy(offset = Some(n)),
     _decoder
   )
 
   /** Select distinct rows */
   def distinct: DistinctQuery[R] = new DistinctQuery(
-    stmt.copy(distinct = true),
+    baseStmt.copy(distinct = true),
     _decoder
   )
 
   // ========== Internal Accessors ==========
 
-  private[sorm] def getTableName: String = tableName
-  private[sorm] def getSelectedColumns: List[String] = selectedColumns
-  private[sorm] def getCondition: Option[ValueExpr] = condition
+  private[sorm] def getBaseStmt: SelectStmt = baseStmt
   private[sorm] def getDecoder: Decoder[R] = _decoder
 }
 
 object MappedQuery {
+  /** 从表名、列名、条件创建 MappedQuery */
   def apply[R](
     tableName: String,
     selectedColumns: List[String],
     condition: Option[ValueExpr],
     decoder: Decoder[R]
-  ): MappedQuery[R] = new MappedQuery(tableName, selectedColumns, condition, decoder)
+  ): MappedQuery[R] = {
+    val stmt = SelectStmt(
+      columns = selectedColumns.map(c => ExprColumn(ColumnRef(c))),
+      from = TableRef(tableName),
+      where = condition
+    )
+    new MappedQuery(stmt, decoder)
+  }
+
+  /** 直接从 SelectStmt 创建 MappedQuery */
+  def fromStmt[R](
+    stmt: SelectStmt,
+    decoder: Decoder[R]
+  ): MappedQuery[R] = new MappedQuery(stmt, decoder)
 }
