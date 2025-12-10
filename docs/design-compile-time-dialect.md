@@ -606,7 +606,7 @@ val ctx = DbContext.forMySQL(ds)  // 推导为 DbContext[Dialect.MySQL]?
 2. **避免宏复杂性**: 不修改 `InsertAction` 类型参数，保持宏实现简单
 3. **编译时检查**: 通过 implicit evidence 实现编译时约束
 4. **IDE 友好**: 根据 `DbContext` 类型只显示可用的方法
-5. **向后兼容**: 现有代码无需修改（使用类型擦除的 `DbContext[DialectType]`）
+5. **类型安全强制**: 移除所有类型擦除的构造器，强制使用具体方言类型
 
 ### 实际效果
 
@@ -639,7 +639,33 @@ query[User].insert(user)
 
 - **198 个测试全部通过** (包括新增的编译时类型安全测试)
 - 原有的运行时错误检查测试被移除（现在是编译时保证）
-- 无破坏性变更，所有现有代码兼容
+
+### 破坏性变更 (2025-12-10 更新)
+
+为了强制类型安全，删除了所有类型擦除的API：
+
+**删除的API**:
+- ❌ `DbContext.fromDataSource(ds, dialect)` - 返回 `DbContext[DialectType]`
+- ❌ `DbContext.fromDialect(ds, dialect)` - 返回 `DbContext[DialectType]`
+- ❌ `DbContext.layer(dialect)` - 返回 `ZLayer[..., DbContext[DialectType]]`
+- ❌ `Query.dbContextLayer` - 调用已删除的 `DbContext.layer`
+
+**迁移方式**:
+
+```scala
+// 旧代码 (已删除)
+given ctx: DbContext[DialectType] = DbContext.fromDialect(ds, MySQLDialect)
+val layer = query.dbContextLayer
+
+// 新代码 (强制类型安全)
+given ctx: DbContext[DialectType.MySQL] = DbContext.forMySQL(ds)
+val layer = DbContext.layerMySQL
+```
+
+**影响范围**:
+- 所有使用类型擦除 DbContext 的代码需要迁移
+- 测试代码已全部迁移为类型安全版本
+- 无法再从配置文件动态选择方言（编译时必须确定）
 
 ### 未来优化 (可选)
 

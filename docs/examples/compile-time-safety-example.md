@@ -125,24 +125,11 @@ val upsertAction = query[User]
 - ✅ 自动补全建议 `.onDuplicateKeyUpdate()`
 - ❌ 不显示 `.onConflict()`
 
-## 迁移指南
+## 使用要求
 
-### 从类型擦除的 DbContext 迁移
+SORM 要求在创建 DbContext 时明确指定方言类型，从而获得编译时类型安全保证。
 
-**之前的代码** (运行时检查):
-
-```scala
-// 类型擦除，运行时检查
-given dbContext: DbContext[DialectType] =
-  DbContext.fromDialect(MySQLDialect, dataSource)
-
-val action = query[User]
-  .insert(user)
-  .onConflict(_.email)  // ⚠️ 运行时可能抛出 UnsupportedOperationException
-  .execute
-```
-
-**迁移后的代码** (编译时检查):
+**正确的方式** (编译时检查):
 
 ```scala
 // 类型安全，编译时检查
@@ -154,6 +141,10 @@ val action = query[User]
   .onDuplicateKeyUpdate(u => u.copy(name = "Updated"))  // ✅ 编译时保证正确
   .execute
 ```
+
+**不支持的方式**:
+
+SORM 不提供类型擦除的 DbContext 构造器。所有用户代码必须使用具体的方言类型。
 
 ## 多方言支持
 

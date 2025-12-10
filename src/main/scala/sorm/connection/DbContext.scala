@@ -12,15 +12,12 @@ import javax.sql.DataSource
   * - 事务操作: 复用同一连接
   *
   * @tparam D 方言类型标记，用于编译时类型安全检查
-  *           默认为 DialectType (顶层类型)，用于向后兼容
   *
   * 类型安全示例:
   * {{{
   * // 明确指定方言类型，获得编译时检查
   * given ctx: DbContext[DialectType.MySQL] = DbContext.forMySQL(dataSource)
-  *
-  * // 类型擦除模式，保持向后兼容
-  * given ctx: DbContext[DialectType] = DbContext.fromDataSource(dataSource, MySQLDialect)
+  * given ctx: DbContext[DialectType.PostgreSQL] = DbContext.forPostgreSQL(dataSource)
   * }}}
   */
 trait DbContext[+D <: DialectType] {
@@ -33,9 +30,9 @@ trait DbContext[+D <: DialectType] {
 
 object DbContext {
 
-  // ========== 类型安全构造器 (推荐) ==========
+  // ========== 类型安全构造器 ==========
 
-  /** 创建 MySQL 方言的 DbContext (类型安全)
+  /** 创建 MySQL 方言的 DbContext
     *
     * 使用此构造器可获得编译时类型检查，只有MySQL支持的API才可用。
     */
@@ -98,43 +95,6 @@ object DbContext {
         )
     }
 
-  // ========== 便捷构造器 (向后兼容) ==========
-
-  /** 从 DataSource 创建 DbContext (类型擦除，向后兼容)
-    *
-    * 每次 withConnection 调用都会从连接池获取新连接，
-    * 操作完成后自动归还连接。
-    *
-    * ⚠️ 此方法返回类型擦除的DbContext，方言特定API的检查会推迟到运行时。
-    *    推荐使用类型安全的构造器 (forMySQL, forPostgreSQL, etc.)
-    */
-  def fromDataSource(ds: DataSource, d: Dialect): DbContext[DialectType] =
-    new DbContext[DialectType] {
-      val dialect: Dialect = d
-
-      def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
-        ZIO.acquireReleaseWith(
-          acquire = ZIO.attemptBlocking(ds.getConnection()).refineToOrDie[SQLException]
-        )(
-          release = conn => ZIO.succeed(try conn.close() catch { case _: Exception => () })
-        )(
-          use = conn => ZIO.attemptBlocking(f(conn)).refineToOrDie[SQLException]
-        )
-    }
-
-  /** 根据方言对象动态创建DbContext (类型擦除)
-    *
-    * 此方法用于从配置文件动态加载方言的场景。
-    */
-  def fromDialect(ds: DataSource, dialect: Dialect): DbContext[DialectType] =
-    dialect match {
-      case MySQLDialect => forMySQL(ds)
-      case PostgresDialect => forPostgreSQL(ds)
-      case H2Dialect => forH2(ds)
-      case SQLiteDialect => forSQLite(ds)
-      case _ => fromDataSource(ds, dialect)
-    }
-
   // ========== 事务支持 ==========
 
   /** 事务专用 DbContext (包内可见)
@@ -153,10 +113,6 @@ object DbContext {
     }
 
   // ========== ZLayer 支持 ==========
-
-  /** 创建 DbContext Layer (类型擦除) */
-  def layer(dialect: Dialect): ZLayer[DataSource, Nothing, DbContext[DialectType]] =
-    ZLayer.fromFunction((ds: DataSource) => fromDataSource(ds, dialect))
 
   /** 创建类型安全的 MySQL DbContext Layer */
   def layerMySQL: ZLayer[DataSource, Nothing, DbContext[DialectType.MySQL]] =

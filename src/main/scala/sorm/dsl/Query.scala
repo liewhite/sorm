@@ -49,10 +49,6 @@ class Query(val dialect: Dialect) {
   def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext[DialectType], SQLException, A]): ZIO[R & DbContext[DialectType], SQLException, A] =
     Transaction.withSavepoint(name)(block)
 
-  /** Create DbContext layer for this dialect */
-  def dbContextLayer: ZLayer[DataSource, Nothing, DbContext[DialectType]] =
-    DbContext.layer(dialect)
-
   // ========== Schema Migration Methods ==========
 
   /** Migrate a table based on case class definition

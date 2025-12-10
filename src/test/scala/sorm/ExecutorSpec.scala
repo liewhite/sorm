@@ -31,12 +31,12 @@ object ExecutorSpec extends ZIOSpecDefault {
     ds
   }
 
-  // DbContext Layer
-  val dbContextLayer: ZLayer[DataSource, Nothing, DbContext[DialectType]] =
-    DbContext.layer(H2Dialect)
+  // DbContext Layer (类型安全)
+  val dbContextLayer: ZLayer[DataSource, Nothing, DbContext[DialectType.H2]] =
+    DbContext.layerH2
 
   // 初始化测试表
-  def initDb: ZIO[DbContext[DialectType], SQLException, Unit] = {
+  def initDb: ZIO[DbContext[DialectType.H2], SQLException, Unit] = {
     QueryExecutor.executeDDL("""DROP TABLE IF EXISTS "test_entities"""") *>
     QueryExecutor.executeDDL("""
       CREATE TABLE "test_entities" (
@@ -48,7 +48,7 @@ object ExecutorSpec extends ZIOSpecDefault {
   }
 
   // 插入测试数据
-  def insertTestData: ZIO[DbContext[DialectType], SQLException, Unit] = {
+  def insertTestData: ZIO[DbContext[DialectType.H2], SQLException, Unit] = {
     val insert = InsertStmt(
       table = "test_entities",
       columns = List("name", "value"),

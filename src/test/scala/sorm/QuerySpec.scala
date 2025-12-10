@@ -1460,5 +1460,5 @@ object QuerySpec extends ZIOSpecDefault {
     //   )
     // }
 
-  ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential
+  ).provide(dataSourceLayer, DbContext.layerH2) @@ TestAspect.sequential
 }
