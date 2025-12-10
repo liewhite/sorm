@@ -262,7 +262,7 @@ object DataType:
       case "BLOB" | "BYTEA" | "BINARY" => Bytea
       case "JSON" => Json
       case "JSONB" => Jsonb
-      case _ => Varchar(255)  // Default fallback
+      case unknown => throw new IllegalArgumentException(s"Unknown SQL type: '$unknown'")
     }
   }
 
