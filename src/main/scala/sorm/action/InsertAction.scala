@@ -38,10 +38,6 @@ final class InsertAction[T <: Product, D <: DialectType](
     if isNoOp then ZIO.succeed(0L)
     else QueryExecutor.executeInsert(_stmt)
 
-  /** Return generated key field */
-  inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
-    ${ QueryStepMacro.returningImpl[T, D, R]('{ this }, 'f) }
-
   /** Get returning columns */
   def getReturningColumns: Option[List[String]] = _stmt.returning
 

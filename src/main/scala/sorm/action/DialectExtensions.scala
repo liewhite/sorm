@@ -63,4 +63,18 @@ object DialectExtensions {
     @targetName("onConflictH2")
     inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, D] =
       ${ QueryStepMacro.onConflictImpl[T, D]('action, 'conflictSelector) }
+
+  /** PostgreSQL/SQLite/H2专属：returningGenerated
+    *
+    * PostgreSQL 和 SQLite (3.35.0+) 使用 RETURNING SQL 子句。
+    * H2 使用 JDBC RETURN_GENERATED_KEYS 机制（不支持 RETURNING SQL 语法）。
+    * MySQL 不支持此功能。
+    */
+  extension [T <: Product, D <: (DialectType.PostgreSQL | DialectType.SQLite | DialectType.H2)](
+    action: InsertAction[T, D]
+  )
+    /** Return generated key field - PostgreSQL/SQLite/H2 only */
+    @targetName("returningGeneratedPostgresSQLiteH2")
+    inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
+      ${ QueryStepMacro.returningImpl[T, D, R]('action, 'f) }
 }
