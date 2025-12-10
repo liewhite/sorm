@@ -136,8 +136,8 @@ final class TableQuery[T <: Product](
     ${ QueryStepMacro.updateTableImpl[T]('{ this }, 'f) }
 
   /** Delete all records (dangerous!) */
-  inline def delete: DeleteAction[T] =
-    ${ QueryStepMacro.deleteTableImpl[T]('{ this }) }
+  def delete: DeleteAction[T] =
+    DeleteAction[T](DeleteStmt(table = tableName, where = None))
 
   // ========== Internal Accessors ==========
 

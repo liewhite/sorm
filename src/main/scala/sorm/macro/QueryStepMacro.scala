@@ -573,39 +573,6 @@ object QueryStepMacro {
     }
   }
 
-  /** Implement delete on TableQuery */
-  def deleteTableImpl[T <: Product: Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[DeleteAction[T]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-
-    '{
-      val stmt = DeleteStmt(
-        table = ${ Expr(tableName) },
-        where = None
-      )
-      DeleteAction[T](stmt)
-    }
-  }
-
-  /** Implement delete on FilteredQuery */
-  def deleteFilteredImpl[T <: Product: Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[DeleteAction[T]] = {
-    import quotes.reflect.*
-
-    val schema = readSchema[T]
-    val tableName = schema.tableName
-
-    '{
-      val q = $queryExpr
-      val stmt = DeleteStmt(
-        table = ${ Expr(tableName) },
-        where = Some(q.getCondition)
-      )
-      DeleteAction[T](stmt)
-    }
-  }
-
   /** Implement returningGenerated on InsertAction */
   def returningImpl[T <: Product: Type, R: Type](
     actionExpr: Expr[InsertAction[T]],

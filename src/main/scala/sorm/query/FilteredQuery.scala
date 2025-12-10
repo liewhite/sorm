@@ -124,8 +124,8 @@ final class FilteredQuery[T <: Product](
     ${ QueryStepMacro.updateFilteredImpl[T]('{ this }, 'f) }
 
   /** Delete filtered records */
-  inline def delete: DeleteAction[T] =
-    ${ QueryStepMacro.deleteFilteredImpl[T]('{ this }) }
+  def delete: DeleteAction[T] =
+    DeleteAction[T](DeleteStmt(table = tableName, where = Some(condition)))
 
   // ========== Internal Accessors ==========
 
