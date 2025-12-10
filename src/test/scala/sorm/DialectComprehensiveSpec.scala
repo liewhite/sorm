@@ -253,6 +253,48 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       test("SQLite uses double quotes") {
         assertTrue(SQLiteDialect.quoteIdentifier("name") == """"name"""")
       }
+    ),
+
+    // 9. DDL 操作测试 (ALTER TABLE, DROP TABLE, CREATE INDEX, DROP INDEX)
+    suite("DDL Operations")(
+      suite("ALTER TABLE")(
+        allDialects.map { case (dialectName, dialect) =>
+          suite(s"$dialectName")(
+            testAlterTableAddColumn(dialect),
+            testAlterTableDropColumn(dialect),
+            testAlterTableAlterColumn(dialect),
+            testAlterTablePrimaryKey(dialect)
+          )
+        }*
+      ),
+      suite("DROP TABLE")(
+        allDialects.map { case (dialectName, dialect) =>
+          suite(s"$dialectName")(
+            testDropTable(dialect)
+          )
+        }*
+      ),
+      suite("TRUNCATE TABLE")(
+        allDialects.map { case (dialectName, dialect) =>
+          suite(s"$dialectName")(
+            testTruncateTable(dialect)
+          )
+        }*
+      ),
+      suite("CREATE INDEX")(
+        allDialects.map { case (dialectName, dialect) =>
+          suite(s"$dialectName")(
+            testCreateIndex(dialect)
+          )
+        }*
+      ),
+      suite("DROP INDEX")(
+        allDialects.map { case (dialectName, dialect) =>
+          suite(s"$dialectName")(
+            testDropIndex(dialect)
+          )
+        }*
+      )
     )
   )
 
@@ -904,5 +946,317 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     DataType.Bytea -> "BLOB",
     DataType.Json -> "TEXT",
     DataType.Jsonb -> "TEXT"
+  )
+
+  // ========== DDL 测试方法 ==========
+
+  /** ALTER TABLE - ADD COLUMN */
+  def testAlterTableAddColumn(dialect: Dialect): Spec[Any, Nothing] = suite("ADD COLUMN")(
+    test("add simple column") {
+      val stmt = AlterTableStmt(
+        table = "users",
+        operation = AddColumnOp(ColumnDef("email", DataType.Varchar(255)))
+      )
+      val rendered = dialect.renderAlterTable(stmt)
+      val tableName = dialect.quoteIdentifier("users")
+      val colName = dialect.quoteIdentifier("email")
+      assertTrue(
+        rendered.sql.contains("ALTER TABLE"),
+        rendered.sql.contains(tableName),
+        rendered.sql.contains("ADD COLUMN"),
+        rendered.sql.contains(colName)
+      )
+    },
+
+    test("add NOT NULL column") {
+      val stmt = AlterTableStmt(
+        table = "users",
+        operation = AddColumnOp(ColumnDef("email", DataType.Varchar(255), nullable = false))
+      )
+      val rendered = dialect.renderAlterTable(stmt)
+      assertTrue(
+        rendered.sql.contains("NOT NULL")
+      )
+    },
+
+    test("add column with default value") {
+      val stmt = AlterTableStmt(
+        table = "users",
+        operation = AddColumnOp(ColumnDef(
+          name = "status",
+          dataType = DataType.Varchar(50),
+          defaultValue = Some(Literal("active"))
+        ))
+      )
+      val rendered = dialect.renderAlterTable(stmt)
+      assertTrue(
+        rendered.sql.contains("DEFAULT")
+      )
+    }
+  )
+
+  /** ALTER TABLE - DROP COLUMN */
+  def testAlterTableDropColumn(dialect: Dialect): Spec[Any, Nothing] = suite("DROP COLUMN")(
+    test("drop column") {
+      val stmt = AlterTableStmt(
+        table = "users",
+        operation = DropColumnOp("email")
+      )
+      val rendered = dialect.renderAlterTable(stmt)
+      val tableName = dialect.quoteIdentifier("users")
+      val colName = dialect.quoteIdentifier("email")
+      assertTrue(
+        rendered.sql.contains("ALTER TABLE"),
+        rendered.sql.contains(tableName),
+        rendered.sql.contains("DROP COLUMN"),
+        rendered.sql.contains(colName)
+      )
+    }
+  )
+
+  /** ALTER TABLE - ALTER COLUMN */
+  def testAlterTableAlterColumn(dialect: Dialect): Spec[Any, Nothing] = suite("ALTER COLUMN")(
+    test("alter column type") {
+      // SQLite does not support ALTER COLUMN
+      if dialect.name == "SQLite" then
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = AlterColumnOp(ColumnDef("age", DataType.BigInt))
+        )
+        val result = try {
+          dialect.renderAlterTable(stmt)
+          false
+        } catch {
+          case _: UnsupportedOperationException => true
+          case _: Throwable => false
+        }
+        assertTrue(result)
+      else
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = AlterColumnOp(ColumnDef("age", DataType.BigInt))
+        )
+        val rendered = dialect.renderAlterTable(stmt)
+        val tableName = dialect.quoteIdentifier("users")
+        val colName = dialect.quoteIdentifier("age")
+        assertTrue(
+          rendered.sql.contains("ALTER TABLE"),
+          rendered.sql.contains(tableName),
+          rendered.sql.contains("ALTER COLUMN") || rendered.sql.contains("MODIFY COLUMN"),
+          rendered.sql.contains(colName)
+        )
+    }
+  )
+
+  /** ALTER TABLE - PRIMARY KEY */
+  def testAlterTablePrimaryKey(dialect: Dialect): Spec[Any, Nothing] = suite("PRIMARY KEY")(
+    test("add primary key") {
+      // SQLite does not support ADD PRIMARY KEY
+      if dialect.name == "SQLite" then
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = AddPrimaryKeyOp(List("id"))
+        )
+        val result = try {
+          dialect.renderAlterTable(stmt)
+          false
+        } catch {
+          case _: UnsupportedOperationException => true
+          case _: Throwable => false
+        }
+        assertTrue(result)
+      else
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = AddPrimaryKeyOp(List("id"))
+        )
+        val rendered = dialect.renderAlterTable(stmt)
+        assertTrue(
+          rendered.sql.contains("ADD PRIMARY KEY")
+        )
+    },
+
+    test("drop primary key") {
+      // SQLite does not support DROP PRIMARY KEY
+      if dialect.name == "SQLite" then
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = DropPrimaryKeyOp()
+        )
+        val result = try {
+          dialect.renderAlterTable(stmt)
+          false
+        } catch {
+          case _: UnsupportedOperationException => true
+          case _: Throwable => false
+        }
+        assertTrue(result)
+      else
+        val stmt = AlterTableStmt(
+          table = "users",
+          operation = DropPrimaryKeyOp()
+        )
+        val rendered = dialect.renderAlterTable(stmt)
+        assertTrue(
+          rendered.sql.contains("DROP") &&
+          (rendered.sql.contains("PRIMARY KEY") || rendered.sql.contains("CONSTRAINT"))
+        )
+    }
+  )
+
+  /** DROP TABLE */
+  def testDropTable(dialect: Dialect): Spec[Any, Nothing] = suite("DROP TABLE")(
+    test("simple drop table") {
+      val stmt = DropTableStmt(table = "users")
+      val rendered = dialect.renderDropTable(stmt)
+      val tableName = dialect.quoteIdentifier("users")
+      assertTrue(
+        rendered.sql == s"DROP TABLE $tableName"
+      )
+    },
+
+    test("drop table if exists") {
+      val stmt = DropTableStmt(table = "users", ifExists = true)
+      val rendered = dialect.renderDropTable(stmt)
+      assertTrue(
+        rendered.sql.contains("DROP TABLE"),
+        rendered.sql.contains("IF EXISTS")
+      )
+    }
+  )
+
+  /** TRUNCATE TABLE */
+  def testTruncateTable(dialect: Dialect): Spec[Any, Nothing] = suite("TRUNCATE TABLE")(
+    test("truncate table") {
+      val stmt = TruncateTableStmt(table = "users")
+      val rendered = dialect.renderTruncateTable(stmt)
+      val tableName = dialect.quoteIdentifier("users")
+      assertTrue(
+        rendered.sql.contains("TRUNCATE TABLE") || rendered.sql.contains("DELETE FROM"),
+        rendered.sql.contains(tableName)
+      )
+    }
+  )
+
+  /** CREATE INDEX */
+  def testCreateIndex(dialect: Dialect): Spec[Any, Nothing] = suite("CREATE INDEX")(
+    test("simple index") {
+      val stmt = CreateIndexStmt(
+        name = "idx_users_email",
+        table = "users",
+        columns = List("email")
+      )
+      val rendered = dialect.renderCreateIndex(stmt)
+      val idxName = dialect.quoteIdentifier("idx_users_email")
+      val tableName = dialect.quoteIdentifier("users")
+      val colName = dialect.quoteIdentifier("email")
+      assertTrue(
+        rendered.sql.contains("CREATE INDEX"),
+        rendered.sql.contains(idxName) || rendered.sql.contains("idx_users_email"),
+        rendered.sql.contains(tableName),
+        rendered.sql.contains(colName)
+      )
+    },
+
+    test("unique index") {
+      val stmt = CreateIndexStmt(
+        name = "idx_users_email",
+        table = "users",
+        columns = List("email"),
+        unique = true
+      )
+      val rendered = dialect.renderCreateIndex(stmt)
+      assertTrue(
+        rendered.sql.contains("CREATE UNIQUE INDEX")
+      )
+    },
+
+    test("multi-column index") {
+      val stmt = CreateIndexStmt(
+        name = "idx_users_name_age",
+        table = "users",
+        columns = List("first_name", "last_name")
+      )
+      val rendered = dialect.renderCreateIndex(stmt)
+      val firstName = dialect.quoteIdentifier("first_name")
+      val lastName = dialect.quoteIdentifier("last_name")
+      assertTrue(
+        rendered.sql.contains(firstName),
+        rendered.sql.contains(lastName)
+      )
+    },
+
+    test("index if not exists") {
+      // MySQL does not support IF NOT EXISTS for CREATE INDEX
+      if dialect.name == "MySQL" then
+        val stmt = CreateIndexStmt(
+          name = "idx_users_email",
+          table = "users",
+          columns = List("email"),
+          ifNotExists = true
+        )
+        val rendered = dialect.renderCreateIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("CREATE INDEX")  // MySQL ignores ifNotExists
+        )
+      else
+        val stmt = CreateIndexStmt(
+          name = "idx_users_email",
+          table = "users",
+          columns = List("email"),
+          ifNotExists = true
+        )
+        val rendered = dialect.renderCreateIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("IF NOT EXISTS")
+        )
+    }
+  )
+
+  /** DROP INDEX */
+  def testDropIndex(dialect: Dialect): Spec[Any, Nothing] = suite("DROP INDEX")(
+    test("simple drop index") {
+      // MySQL requires table name for DROP INDEX
+      if dialect.name == "MySQL" then
+        val stmt = DropIndexStmt(name = "idx_users_email", table = Some("users"))
+        val rendered = dialect.renderDropIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("DROP INDEX"),
+          rendered.sql.contains("ON")
+        )
+      else
+        val stmt = DropIndexStmt(name = "idx_users_email")
+        val rendered = dialect.renderDropIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("DROP INDEX")
+        )
+    },
+
+    test("drop index if exists") {
+      // MySQL requires table name and does not support IF EXISTS
+      if dialect.name == "MySQL" then
+        val stmt = DropIndexStmt(name = "idx_users_email", table = Some("users"), ifExists = false)
+        val rendered = dialect.renderDropIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("DROP INDEX")
+        )
+      else
+        val stmt = DropIndexStmt(name = "idx_users_email", ifExists = true)
+        val rendered = dialect.renderDropIndex(stmt)
+        assertTrue(
+          rendered.sql.contains("DROP INDEX"),
+          rendered.sql.contains("IF EXISTS")
+        )
+    },
+
+    test("drop index with table name (MySQL)") {
+      val stmt = DropIndexStmt(name = "idx_users_email", table = Some("users"))
+      val rendered = dialect.renderDropIndex(stmt)
+      // MySQL 需要 ON table_name
+      if dialect.name == "MySQL" then
+        assertTrue(rendered.sql.contains("ON"))
+      else
+        assertTrue(rendered.sql.contains("DROP INDEX"))
+    }
   )
 }

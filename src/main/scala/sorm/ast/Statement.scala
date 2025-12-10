@@ -170,6 +170,50 @@ case class ColumnDef(
   defaultValue: Option[ValueExpr] = None
 )
 
+/** DROP TABLE 语句 */
+case class DropTableStmt(
+  table: String,
+  ifExists: Boolean = false
+) extends Statement
+
+/** TRUNCATE TABLE 语句 */
+case class TruncateTableStmt(
+  table: String
+) extends Statement
+
+/** ALTER TABLE 语句 */
+case class AlterTableStmt(
+  table: String,
+  operation: AlterTableOp
+) extends Statement
+
+/** ALTER TABLE 操作类型 */
+sealed trait AlterTableOp
+
+case class AddColumnOp(column: ColumnDef) extends AlterTableOp
+case class DropColumnOp(columnName: String) extends AlterTableOp
+case class AlterColumnOp(column: ColumnDef) extends AlterTableOp
+case class AddPrimaryKeyOp(columns: List[String]) extends AlterTableOp
+case class DropPrimaryKeyOp() extends AlterTableOp
+
+/** CREATE INDEX 语句 */
+case class CreateIndexStmt(
+  name: String,
+  table: String,
+  columns: List[String],
+  unique: Boolean = false,
+  ifNotExists: Boolean = false
+) extends Statement
+
+/** DROP INDEX 语句 */
+case class DropIndexStmt(
+  name: String,
+  table: Option[String] = None,  // MySQL 需要指定表名
+  ifExists: Boolean = false
+) extends Statement
+
+// ========== 数据类型 ==========
+
 /** SQL 数据类型 */
 enum DataType:
   case Integer

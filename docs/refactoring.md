@@ -176,3 +176,48 @@ class GroupedQuery[T, K](...) extends QueryLike[List[(K, T)]]
 - [ ] 问题 1: 统一聚合方法返回 Wrapper
 - [ ] 问题 5: 引入 QueryLike 抽象
 - [ ] 问题 4: 分离 JooqQuery 职责
+
+---
+
+## 已完成的重构
+
+### Phase 1&2: DDL AST 重构 (2025-12-10)
+
+**目标**: 将 SchemaDiff 的 DDL 生成从直接字符串拼接重构为基于 AST 的统一渲染
+
+**完成内容**:
+
+1. **扩展 AST Statement 类型**
+   - 新增 `AlterTableStmt`, `CreateIndexStmt`, `DropIndexStmt`, `TruncateTableStmt`
+   - 新增 `AlterTableOperation`: `AddColumnOp`, `DropColumnOp`, `AlterColumnOp`, `AddPrimaryKeyOp`, `DropPrimaryKeyOp`
+
+2. **统一类型系统**
+   - 为 `SqlType` 添加 `toDataType` 方法，实现到 AST `DataType` 的转换
+   - 消除了 `sorm.schema.SqlType` 和 `sorm.ast.DataType` 之间的类型转换断层
+
+3. **重构 SchemaDiff**
+   - 所有操作（CreateTable, DropTable, AddColumn, DropColumn, AlterColumn, AddIndex, DropIndex, AddPrimaryKey, DropPrimaryKey）现在都实现 `toStatement: Statement`
+   - `toSql(dialect)` 方法现在通过 `dialect.render(toStatement).sql` 实现，保持向后兼容
+
+4. **Dialect DDL 渲染**
+   - 各方言（H2, PostgreSQL, MySQL, SQLite）都实现了 `renderAlterTable`, `renderDropTable`, `renderTruncateTable`, `renderCreateIndex`, `renderDropIndex`
+   - 正确处理方言差异（如 MySQL 的 backtick、SQLite 不支持 ALTER COLUMN 等）
+
+5. **修复问题**
+   - 修复了 `SchemaDiff.compare` 在表不存在时未生成索引创建语句的问题
+   - 修复了 `SchemaOps.readTableSchema` 在 H2 中无法读取索引的大小写问题
+   - 修复了索引名比较的大小写不敏感问题
+
+6. **测试覆盖**
+   - 新增 DDL 操作（ALTER TABLE, DROP TABLE, TRUNCATE TABLE, CREATE INDEX, DROP INDEX）的全面测试
+   - 覆盖所有四种方言的 DDL 渲染
+   - 正确处理方言限制（如 SQLite 不支持 ALTER COLUMN）
+
+**架构示意**:
+```
+SchemaDiff.toStatement → Statement (AST)
+                            ↓
+                    Dialect.render(stmt)
+                            ↓
+                    RenderedSQL(sql, params)
+```

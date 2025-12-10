@@ -223,4 +223,60 @@ object H2Dialect extends Dialect {
     case BinaryOperator.ILike => "ILIKE"  // H2 actually supports ILIKE
     case other                => super.renderBinaryOperator(other)
   }
+
+  // ========== DDL 操作 ==========
+
+  override def renderAlterTable(stmt: AlterTableStmt): RenderedSQL = {
+    val tableName = quoteIdentifier(stmt.table)
+
+    stmt.operation match {
+      case AddColumnOp(column) =>
+        val colDef = renderColumnDef(column)
+        RenderedSQL.sql(s"ALTER TABLE $tableName ADD COLUMN $colDef")
+
+      case DropColumnOp(colName) =>
+        RenderedSQL.sql(s"ALTER TABLE $tableName DROP COLUMN ${quoteIdentifier(colName)}")
+
+      case AlterColumnOp(column) =>
+        // H2 requires separate statements for type and nullability
+        val colName = quoteIdentifier(column.name)
+        val dataType = renderDataType(column.dataType)
+        val typeStmt = s"ALTER TABLE $tableName ALTER COLUMN $colName $dataType"
+        val nullStmt = if column.nullable then
+          s"ALTER TABLE $tableName ALTER COLUMN $colName SET NULL"
+        else
+          s"ALTER TABLE $tableName ALTER COLUMN $colName SET NOT NULL"
+        RenderedSQL.sql(s"$typeStmt;\n$nullStmt")
+
+      case AddPrimaryKeyOp(columns) =>
+        val cols = columns.map(quoteIdentifier).mkString(", ")
+        RenderedSQL.sql(s"ALTER TABLE $tableName ADD PRIMARY KEY ($cols)")
+
+      case DropPrimaryKeyOp() =>
+        RenderedSQL.sql(s"ALTER TABLE $tableName DROP PRIMARY KEY")
+    }
+  }
+
+  override def renderDropTable(stmt: DropTableStmt): RenderedSQL = {
+    val ifExists = if stmt.ifExists then "IF EXISTS " else ""
+    RenderedSQL.sql(s"DROP TABLE $ifExists${quoteIdentifier(stmt.table)}")
+  }
+
+  override def renderTruncateTable(stmt: TruncateTableStmt): RenderedSQL = {
+    RenderedSQL.sql(s"TRUNCATE TABLE ${quoteIdentifier(stmt.table)}")
+  }
+
+  override def renderCreateIndex(stmt: CreateIndexStmt): RenderedSQL = {
+    val ifNotExists = if stmt.ifNotExists then "IF NOT EXISTS " else ""
+    val unique = if stmt.unique then "UNIQUE " else ""
+    val cols = stmt.columns.map(quoteIdentifier).mkString(", ")
+    RenderedSQL.sql(
+      s"CREATE ${unique}INDEX $ifNotExists${quoteIdentifier(stmt.name)} ON ${quoteIdentifier(stmt.table)} ($cols)"
+    )
+  }
+
+  override def renderDropIndex(stmt: DropIndexStmt): RenderedSQL = {
+    val ifExists = if stmt.ifExists then "IF EXISTS " else ""
+    RenderedSQL.sql(s"DROP INDEX $ifExists${quoteIdentifier(stmt.name)}")
+  }
 }

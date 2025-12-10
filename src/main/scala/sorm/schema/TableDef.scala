@@ -32,15 +32,22 @@ case class TableDef(
 /** SQL type abstraction for cross-dialect support */
 sealed trait SqlType {
   def render(dialect: Dialect): String
+
+  /** Convert to AST DataType for unified type system */
+  def toDataType: sorm.ast.DataType
 }
 
 object SqlType {
+  import sorm.ast.DataType as AstDataType
+
   case object TinyInt extends SqlType {
     def render(dialect: Dialect): String = "TINYINT"
+    def toDataType: AstDataType = AstDataType.SmallInt  // No TinyInt in AST, use SmallInt
   }
 
   case object SmallInt extends SqlType {
     def render(dialect: Dialect): String = "SMALLINT"
+    def toDataType: AstDataType = AstDataType.SmallInt
   }
 
   case object Integer extends SqlType {
@@ -48,10 +55,12 @@ object SqlType {
       case "PostgreSQL" => "INTEGER"
       case _ => "INT"
     }
+    def toDataType: AstDataType = AstDataType.Integer
   }
 
   case object BigInt extends SqlType {
     def render(dialect: Dialect): String = "BIGINT"
+    def toDataType: AstDataType = AstDataType.BigInt
   }
 
   case object Float extends SqlType {
@@ -59,6 +68,7 @@ object SqlType {
       case "PostgreSQL" => "REAL"
       case _ => "FLOAT"
     }
+    def toDataType: AstDataType = AstDataType.Real
   }
 
   case object Double extends SqlType {
@@ -66,6 +76,7 @@ object SqlType {
       case "PostgreSQL" => "DOUBLE PRECISION"
       case _ => "DOUBLE"
     }
+    def toDataType: AstDataType = AstDataType.DoublePrecision
   }
 
   case object Boolean extends SqlType {
@@ -73,26 +84,32 @@ object SqlType {
       case "MySQL" => "TINYINT(1)"
       case _ => "BOOLEAN"
     }
+    def toDataType: AstDataType = AstDataType.Boolean
   }
 
   case class Varchar(length: Int) extends SqlType {
     def render(dialect: Dialect): String = s"VARCHAR($length)"
+    def toDataType: AstDataType = AstDataType.Varchar(length)
   }
 
   case object Text extends SqlType {
     def render(dialect: Dialect): String = "TEXT"
+    def toDataType: AstDataType = AstDataType.Text
   }
 
   case class Decimal(precision: Int, scale: Int) extends SqlType {
     def render(dialect: Dialect): String = s"DECIMAL($precision, $scale)"
+    def toDataType: AstDataType = AstDataType.Decimal(precision, scale)
   }
 
   case object Date extends SqlType {
     def render(dialect: Dialect): String = "DATE"
+    def toDataType: AstDataType = AstDataType.Date
   }
 
   case object Time extends SqlType {
     def render(dialect: Dialect): String = "TIME"
+    def toDataType: AstDataType = AstDataType.Time
   }
 
   case object Timestamp extends SqlType {
@@ -100,6 +117,7 @@ object SqlType {
       case "MySQL" => "DATETIME"
       case _ => "TIMESTAMP"
     }
+    def toDataType: AstDataType = AstDataType.Timestamp
   }
 
   case object TimestampWithTZ extends SqlType {
@@ -107,6 +125,7 @@ object SqlType {
       case "MySQL" => "DATETIME"  // MySQL doesn't support WITH TIME ZONE
       case _ => "TIMESTAMP WITH TIME ZONE"
     }
+    def toDataType: AstDataType = AstDataType.TimestampWithTimezone
   }
 
   case object Uuid extends SqlType {
@@ -114,6 +133,7 @@ object SqlType {
       case "MySQL" => "CHAR(36)"
       case _ => "UUID"
     }
+    def toDataType: AstDataType = AstDataType.Uuid
   }
 
   case object Blob extends SqlType {
@@ -121,6 +141,7 @@ object SqlType {
       case "PostgreSQL" => "BYTEA"
       case _ => "BLOB"
     }
+    def toDataType: AstDataType = AstDataType.Bytea
   }
 
   /** Parse SQL type string to SqlType (for reading from database) */

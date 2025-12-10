@@ -120,7 +120,7 @@ private[sorm] object SchemaOps {
                 Some(pkColumns.sortBy(_._2).map(_._1))
               else None
 
-              // Read indexes
+              // Read indexes - try original table name first
               val idxRs = metaData.getIndexInfo(catalog, schemaPattern, actualTableName, false, false)
               var indexMap = Map.empty[String, (Boolean, List[(String, Int)])]
               while (idxRs.next()) {
@@ -134,6 +134,22 @@ private[sorm] object SchemaOps {
                 }
               }
               idxRs.close()
+
+              // Also try uppercase table name for indexes
+              if (indexMap.isEmpty) {
+                val idxRsUpper = metaData.getIndexInfo(catalog, schemaPattern, actualTableName.toUpperCase, false, false)
+                while (idxRsUpper.next()) {
+                  val idxName = Option(idxRsUpper.getString("INDEX_NAME")).getOrElse("")
+                  if (idxName.nonEmpty && !idxName.toUpperCase.contains("PRIMARY")) {
+                    val unique = !idxRsUpper.getBoolean("NON_UNIQUE")
+                    val colName = idxRsUpper.getString("COLUMN_NAME")
+                    val ordinal = idxRsUpper.getInt("ORDINAL_POSITION")
+                    val existing = indexMap.getOrElse(idxName, (unique, List.empty))
+                    indexMap = indexMap + (idxName -> (unique, existing._2 :+ (colName, ordinal)))
+                  }
+                }
+                idxRsUpper.close()
+              }
 
               val indexes = indexMap.map { case (name, (unique, cols)) =>
                 IndexDef(name, cols.sortBy(_._2).map(_._1), unique)
@@ -154,7 +170,9 @@ private[sorm] object SchemaOps {
       ZIO.attemptBlocking {
         val conn = ds.getConnection()
         try {
-          ddls.foreach { ddl =>
+          // Some DDL operations (like ALTER COLUMN in H2) may contain multiple statements separated by ";\n"
+          // Split them and execute individually
+          ddls.flatMap(_.split(";\\s*\n").map(_.trim).filter(_.nonEmpty)).foreach { ddl =>
             val stmt = conn.createStatement()
             try {
               stmt.execute(ddl)
@@ -173,7 +191,8 @@ private[sorm] object SchemaOps {
     for {
       actual <- readTableSchema(dialect, expected.name)
       diffs = SchemaDiff.compare(expected, actual)
-      ddls = diffs.map(_.toSql(dialect))
+      // Convert SchemaDiff to AST Statement, then render via Dialect
+      ddls = diffs.map(diff => dialect.render(diff.toStatement).sql)
       result <- if ddls.isEmpty then
         ZIO.succeed(MigrationResult(expected.name, diffs, ddls, true))
       else

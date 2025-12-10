@@ -25,11 +25,16 @@ trait Dialect {
 
   /** 渲染语句为 SQL */
   def render(stmt: Statement): RenderedSQL = stmt match {
-    case s: SelectStmt      => renderSelect(s)
-    case s: InsertStmt      => renderInsert(s)
-    case s: UpdateStmt      => renderUpdate(s)
-    case s: DeleteStmt      => renderDelete(s)
-    case s: CreateTableStmt => renderCreateTable(s)
+    case s: SelectStmt        => renderSelect(s)
+    case s: InsertStmt        => renderInsert(s)
+    case s: UpdateStmt        => renderUpdate(s)
+    case s: DeleteStmt        => renderDelete(s)
+    case s: CreateTableStmt   => renderCreateTable(s)
+    case s: AlterTableStmt    => renderAlterTable(s)
+    case s: DropTableStmt     => renderDropTable(s)
+    case s: TruncateTableStmt => renderTruncateTable(s)
+    case s: CreateIndexStmt   => renderCreateIndex(s)
+    case s: DropIndexStmt     => renderDropIndex(s)
   }
 
   /** 渲染 SELECT 语句 */
@@ -46,6 +51,21 @@ trait Dialect {
 
   /** 渲染 CREATE TABLE 语句 */
   def renderCreateTable(stmt: CreateTableStmt): RenderedSQL
+
+  /** 渲染 ALTER TABLE 语句 */
+  def renderAlterTable(stmt: AlterTableStmt): RenderedSQL
+
+  /** 渲染 DROP TABLE 语句 */
+  def renderDropTable(stmt: DropTableStmt): RenderedSQL
+
+  /** 渲染 TRUNCATE TABLE 语句 */
+  def renderTruncateTable(stmt: TruncateTableStmt): RenderedSQL
+
+  /** 渲染 CREATE INDEX 语句 */
+  def renderCreateIndex(stmt: CreateIndexStmt): RenderedSQL
+
+  /** 渲染 DROP INDEX 语句 */
+  def renderDropIndex(stmt: DropIndexStmt): RenderedSQL
 
   /** 引用标识符 (表名、列名等) */
   def quoteIdentifier(name: String): String
@@ -219,6 +239,29 @@ trait Dialect {
 
   /** 渲染数据类型 */
   protected def renderDataType(dt: DataType): String
+
+  /** 渲染列定义 (用于CREATE TABLE和ALTER TABLE) */
+  protected def renderColumnDef(col: ColumnDef): String = {
+    val name = quoteIdentifier(col.name)
+    val dataType = renderDataType(col.dataType)
+    val nullable = if col.nullable then "" else " NOT NULL"
+    val autoInc = renderAutoIncrement(col.autoIncrement, col.dataType)
+    val default = col.defaultValue.map { v =>
+      val vs = renderExpr(v)
+      s" DEFAULT ${vs.sql}"
+    }.getOrElse("")
+    s"$name $dataType$nullable$autoInc$default"
+  }
+
+  /** 渲染自增属性 (不同方言有不同语法) */
+  protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String = {
+    if !autoIncrement then ""
+    else name match {
+      case "PostgreSQL" => ""  // PostgreSQL uses SERIAL type
+      case "MySQL" | "H2" | "SQLite" => " AUTO_INCREMENT"
+      case _ => ""
+    }
+  }
 }
 
 /** 不支持的特性错误 */

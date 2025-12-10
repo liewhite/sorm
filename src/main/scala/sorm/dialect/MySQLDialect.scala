@@ -244,4 +244,59 @@ object MySQLDialect extends Dialect {
       throw new UnsupportedOperationException("MySQL does not support ILIKE. Use LOWER() with LIKE instead.")
     case other => super.renderBinaryOperator(other)
   }
+
+  // ========== DDL 操作 ==========
+
+  override def renderAlterTable(stmt: AlterTableStmt): RenderedSQL = {
+    val tableName = quoteIdentifier(stmt.table)
+
+    stmt.operation match {
+      case AddColumnOp(column) =>
+        val colDef = renderColumnDef(column)
+        RenderedSQL.sql(s"ALTER TABLE $tableName ADD COLUMN $colDef")
+
+      case DropColumnOp(colName) =>
+        RenderedSQL.sql(s"ALTER TABLE $tableName DROP COLUMN ${quoteIdentifier(colName)}")
+
+      case AlterColumnOp(column) =>
+        // MySQL uses MODIFY COLUMN
+        val colName = quoteIdentifier(column.name)
+        val dataType = renderDataType(column.dataType)
+        val nullStr = if column.nullable then "NULL" else "NOT NULL"
+        RenderedSQL.sql(s"ALTER TABLE $tableName MODIFY COLUMN $colName $dataType $nullStr")
+
+      case AddPrimaryKeyOp(columns) =>
+        val cols = columns.map(quoteIdentifier).mkString(", ")
+        RenderedSQL.sql(s"ALTER TABLE $tableName ADD PRIMARY KEY ($cols)")
+
+      case DropPrimaryKeyOp() =>
+        RenderedSQL.sql(s"ALTER TABLE $tableName DROP PRIMARY KEY")
+    }
+  }
+
+  override def renderDropTable(stmt: DropTableStmt): RenderedSQL = {
+    val ifExists = if stmt.ifExists then "IF EXISTS " else ""
+    RenderedSQL.sql(s"DROP TABLE $ifExists${quoteIdentifier(stmt.table)}")
+  }
+
+  override def renderTruncateTable(stmt: TruncateTableStmt): RenderedSQL = {
+    RenderedSQL.sql(s"TRUNCATE TABLE ${quoteIdentifier(stmt.table)}")
+  }
+
+  override def renderCreateIndex(stmt: CreateIndexStmt): RenderedSQL = {
+    // MySQL does not support IF NOT EXISTS for CREATE INDEX
+    val unique = if stmt.unique then "UNIQUE " else ""
+    val cols = stmt.columns.map(quoteIdentifier).mkString(", ")
+    RenderedSQL.sql(
+      s"CREATE ${unique}INDEX ${quoteIdentifier(stmt.name)} ON ${quoteIdentifier(stmt.table)} ($cols)"
+    )
+  }
+
+  override def renderDropIndex(stmt: DropIndexStmt): RenderedSQL = {
+    // MySQL requires table name in DROP INDEX
+    val tableName = stmt.table.getOrElse(
+      throw new IllegalArgumentException("MySQL requires table name for DROP INDEX")
+    )
+    RenderedSQL.sql(s"DROP INDEX ${quoteIdentifier(stmt.name)} ON ${quoteIdentifier(tableName)}")
+  }
 }
