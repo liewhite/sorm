@@ -63,7 +63,7 @@ private[sorm] object SchemaOps {
 
               columns = columns :+ ColumnDef(
                 name = colName,
-                sqlType = SqlType.parse(typeName),
+                dataType = sorm.ast.DataType.parse(typeName),
                 nullable = nullable,
                 autoIncrement = autoInc,
                 defaultValue = defaultVal
@@ -83,7 +83,7 @@ private[sorm] object SchemaOps {
 
                 columns = columns :+ ColumnDef(
                   name = colName,
-                  sqlType = SqlType.parse(typeName),
+                  dataType = sorm.ast.DataType.parse(typeName),
                   nullable = nullable,
                   autoIncrement = autoInc,
                   defaultValue = defaultVal

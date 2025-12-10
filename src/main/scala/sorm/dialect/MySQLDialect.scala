@@ -221,6 +221,7 @@ object MySQLDialect extends Dialect {
     case DataType.Integer                  => "INT"
     case DataType.BigInt                   => "BIGINT"
     case DataType.SmallInt                 => "SMALLINT"
+    case DataType.TinyInt                  => "TINYINT"
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
     case DataType.Real                     => "FLOAT"
     case DataType.DoublePrecision          => "DOUBLE"

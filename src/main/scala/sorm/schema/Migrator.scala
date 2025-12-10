@@ -113,12 +113,12 @@ object SchemaMacro {
           (false, other)
       }
 
-      val sqlTypeExpr = scalaTypeToSqlType(innerType)
+      val dataTypeExpr = scalaTypeToDataType(innerType)
 
       '{
         ColumnDef(
           ${ Expr(colName) },
-          $sqlTypeExpr,
+          $dataTypeExpr,
           ${ Expr(isOption) },
           ${ Expr(isAutoInc) },
           None
@@ -179,30 +179,31 @@ object SchemaMacro {
     }
   }
 
-  private def scalaTypeToSqlType(using Quotes)(tpe: quotes.reflect.TypeRepr): Expr[SqlType] = {
+  private def scalaTypeToDataType(using Quotes)(tpe: quotes.reflect.TypeRepr): Expr[sorm.ast.DataType] = {
     import quotes.reflect.*
+    import sorm.ast.DataType
 
-    if tpe =:= TypeRepr.of[Int] then '{ SqlType.Integer }
-    else if tpe =:= TypeRepr.of[Long] then '{ SqlType.BigInt }
-    else if tpe =:= TypeRepr.of[Short] then '{ SqlType.SmallInt }
-    else if tpe =:= TypeRepr.of[Byte] then '{ SqlType.TinyInt }
-    else if tpe =:= TypeRepr.of[Float] then '{ SqlType.Float }
-    else if tpe =:= TypeRepr.of[Double] then '{ SqlType.Double }
-    else if tpe =:= TypeRepr.of[Boolean] then '{ SqlType.Boolean }
-    else if tpe =:= TypeRepr.of[String] then '{ SqlType.Varchar(255) }
-    else if tpe =:= TypeRepr.of[BigDecimal] then '{ SqlType.Decimal(20, 8) }
-    else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ SqlType.Decimal(20, 8) }
-    else if tpe =:= TypeRepr.of[BigInt] then '{ SqlType.Decimal(38, 0) }
-    else if tpe =:= TypeRepr.of[java.math.BigInteger] then '{ SqlType.Decimal(38, 0) }
-    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ SqlType.Date }
-    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ SqlType.Time }
-    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ SqlType.Timestamp }
-    else if tpe =:= TypeRepr.of[java.time.Instant] then '{ SqlType.TimestampWithTZ }
-    else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ SqlType.TimestampWithTZ }
-    else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ SqlType.TimestampWithTZ }
-    else if tpe =:= TypeRepr.of[java.util.UUID] then '{ SqlType.Uuid }
-    else if tpe =:= TypeRepr.of[Array[Byte]] then '{ SqlType.Blob }
-    else '{ SqlType.Varchar(255) }  // Default fallback
+    if tpe =:= TypeRepr.of[Int] then '{ DataType.Integer }
+    else if tpe =:= TypeRepr.of[Long] then '{ DataType.BigInt }
+    else if tpe =:= TypeRepr.of[Short] then '{ DataType.SmallInt }
+    else if tpe =:= TypeRepr.of[Byte] then '{ DataType.TinyInt }
+    else if tpe =:= TypeRepr.of[Float] then '{ DataType.Real }
+    else if tpe =:= TypeRepr.of[Double] then '{ DataType.DoublePrecision }
+    else if tpe =:= TypeRepr.of[Boolean] then '{ DataType.Boolean }
+    else if tpe =:= TypeRepr.of[String] then '{ DataType.Varchar(255) }
+    else if tpe =:= TypeRepr.of[BigDecimal] then '{ DataType.Decimal(20, 8) }
+    else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ DataType.Decimal(20, 8) }
+    else if tpe =:= TypeRepr.of[BigInt] then '{ DataType.Decimal(38, 0) }
+    else if tpe =:= TypeRepr.of[java.math.BigInteger] then '{ DataType.Decimal(38, 0) }
+    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Date }
+    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Time }
+    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamp }
+    else if tpe =:= TypeRepr.of[java.time.Instant] then '{ DataType.TimestampWithTimezone }
+    else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ DataType.TimestampWithTimezone }
+    else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ DataType.TimestampWithTimezone }
+    else if tpe =:= TypeRepr.of[java.util.UUID] then '{ DataType.Uuid }
+    else if tpe =:= TypeRepr.of[Array[Byte]] then '{ DataType.Bytea }
+    else '{ DataType.Varchar(255) }  // Default fallback
   }
 
   private def toSnakeCase(name: String): String =

@@ -201,6 +201,7 @@ object H2Dialect extends Dialect {
     case DataType.Integer                  => "INTEGER"
     case DataType.BigInt                   => "BIGINT"
     case DataType.SmallInt                 => "SMALLINT"
+    case DataType.TinyInt                  => "TINYINT"
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
     case DataType.Real                     => "REAL"
     case DataType.DoublePrecision          => "DOUBLE PRECISION"

@@ -239,6 +239,7 @@ object PostgresDialect extends Dialect {
     case DataType.Integer                  => "INTEGER"
     case DataType.BigInt                   => "BIGINT"
     case DataType.SmallInt                 => "SMALLINT"
+    case DataType.TinyInt                  => "SMALLINT"  // PostgreSQL doesn't have TINYINT
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
     case DataType.Real                     => "REAL"
     case DataType.DoublePrecision          => "DOUBLE PRECISION"

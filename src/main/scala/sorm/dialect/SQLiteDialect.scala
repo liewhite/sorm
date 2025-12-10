@@ -245,6 +245,7 @@ object SQLiteDialect extends Dialect {
     case DataType.Integer                  => "INTEGER"
     case DataType.BigInt                   => "INTEGER"  // SQLite stores all integers as INTEGER
     case DataType.SmallInt                 => "INTEGER"
+    case DataType.TinyInt                  => "INTEGER"  // SQLite stores all integers as INTEGER
     case DataType.Decimal(precision, scale) => "REAL"    // SQLite doesn't have DECIMAL
     case DataType.Real                     => "REAL"
     case DataType.DoublePrecision          => "REAL"

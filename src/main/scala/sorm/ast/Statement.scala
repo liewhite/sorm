@@ -219,8 +219,9 @@ enum DataType:
   case Integer
   case BigInt
   case SmallInt
+  case TinyInt       // Added for completeness
   case Decimal(precision: Int, scale: Int)
-  case Real
+  case Real          // Also known as Float
   case DoublePrecision
   case Boolean
   case Varchar(length: Int)
@@ -230,6 +231,55 @@ enum DataType:
   case Timestamp
   case TimestampWithTimezone
   case Uuid
-  case Bytea
+  case Bytea         // Also known as Blob
   case Json
   case Jsonb
+
+object DataType:
+  /** Parse SQL type string from database metadata */
+  def parse(sqlTypeStr: String): DataType = {
+    val normalized = sqlTypeStr.toUpperCase.trim
+    normalized match {
+      case "TINYINT" | "INT1" => TinyInt
+      case "SMALLINT" | "INT2" => SmallInt
+      case "INT" | "INTEGER" | "INT4" => Integer
+      case "BIGINT" | "INT8" => BigInt
+      case "FLOAT" | "REAL" | "FLOAT4" => Real
+      case "DOUBLE" | "DOUBLE PRECISION" | "FLOAT8" => DoublePrecision
+      case "BOOLEAN" | "BOOL" | "BIT" => Boolean
+      case s if s.startsWith("VARCHAR") || s.startsWith("CHARACTER VARYING") =>
+        val len = extractLength(s).getOrElse(255)
+        Varchar(len)
+      case "TEXT" | "CLOB" => Text
+      case s if s.startsWith("DECIMAL") || s.startsWith("NUMERIC") =>
+        val (p, sc) = extractPrecisionScale(s).getOrElse((10, 2))
+        Decimal(p, sc)
+      case "DATE" => Date
+      case "TIME" => Time
+      case s if s.contains("TIMESTAMP") && s.contains("WITH TIME ZONE") => TimestampWithTimezone
+      case s if s.contains("TIMESTAMP") || s == "DATETIME" => Timestamp
+      case "UUID" | "CHAR(36)" => Uuid
+      case "BLOB" | "BYTEA" | "BINARY" => Bytea
+      case "JSON" => Json
+      case "JSONB" => Jsonb
+      case _ => Varchar(255)  // Default fallback
+    }
+  }
+
+  private def extractLength(s: String): Option[Int] = {
+    val regex = """.*\((\d+)\).*""".r
+    s match {
+      case regex(len) => Some(len.toInt)
+      case _ => None
+    }
+  }
+
+  private def extractPrecisionScale(s: String): Option[(Int, Int)] = {
+    val regex = """.*\((\d+)\s*,\s*(\d+)\).*""".r
+    val regex2 = """.*\((\d+)\).*""".r
+    s match {
+      case regex(p, sc) => Some((p.toInt, sc.toInt))
+      case regex2(p) => Some((p.toInt, 0))
+      case _ => None
+    }
+  }

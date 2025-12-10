@@ -12,7 +12,8 @@ import java.sql.Connection
 import sorm.annotation.{table, column, autoIncrement, pk, index}
 import sorm.codec.Decoder
 import sorm.dsl.*
-import sorm.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
+import sorm.schema.{SchemaDiff, TableDef, ColumnDef}
+import sorm.ast.DataType
 import sorm.dialect.{H2Dialect, DialectType}
 import sorm.connection.DbContext
 
@@ -468,7 +469,7 @@ object QuerySpec extends ZIOSpecDefault {
     test("SchemaDiff.compare should detect missing table") {
       val expected = TableDef(
         "TEST_TABLE",
-        List(ColumnDef("ID", SqlType.BigInt, false)),
+        List(ColumnDef("ID", DataType.BigInt, false)),
         Some(List("ID")),
         List.empty
       )

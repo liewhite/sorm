@@ -63,8 +63,8 @@ package object sorm {
   val TableDef = schema.TableDef
   type ColumnDef = schema.ColumnDef
   val ColumnDef = schema.ColumnDef
-  type SqlType = schema.SqlType
-  val SqlType = schema.SqlType
+  type DataType = ast.DataType  // Unified type system - DataType is used everywhere
+  val DataType = ast.DataType
   type SchemaDiff = schema.SchemaDiff
   val SchemaDiff = schema.SchemaDiff
   type MigrationResult = schema.MigrationResult

@@ -12,7 +12,8 @@ import java.sql.Connection
 import sorm.annotation.{table, column, autoIncrement, pk, index}
 import sorm.codec.Decoder
 import sorm.dsl.*
-import sorm.schema.{SchemaDiff, TableDef, ColumnDef, SqlType}
+import sorm.schema.{SchemaDiff, TableDef, ColumnDef}
+import sorm.ast.DataType
 
 // ========== Test Entities for Migration ==========
 
@@ -270,7 +271,7 @@ object MigrationSpec extends ZIOSpecDefault {
     test("SchemaDiff.compare should detect missing table") {
       val expected = TableDef(
         "TEST_COMPARE_TABLE",
-        List(ColumnDef("ID", SqlType.BigInt, false, autoIncrement = true)),
+        List(ColumnDef("ID", DataType.BigInt, false, autoIncrement = true)),
         Some(List("ID")),
         List.empty
       )
@@ -285,15 +286,15 @@ object MigrationSpec extends ZIOSpecDefault {
       val expected = TableDef(
         "TEST_TABLE",
         List(
-          ColumnDef("ID", SqlType.BigInt, false, autoIncrement = true),
-          ColumnDef("NEW_COL", SqlType.Varchar(255), true)
+          ColumnDef("ID", DataType.BigInt, false, autoIncrement = true),
+          ColumnDef("NEW_COL", DataType.Varchar(255), true)
         ),
         Some(List("ID")),
         List.empty
       )
       val actual = Some(TableDef(
         "TEST_TABLE",
-        List(ColumnDef("ID", SqlType.BigInt, false, autoIncrement = true)),
+        List(ColumnDef("ID", DataType.BigInt, false, autoIncrement = true)),
         Some(List("ID")),
         List.empty
       ))
@@ -347,8 +348,8 @@ object MigrationSpec extends ZIOSpecDefault {
       val expected = TableDef(
         "MIG_TEST_INCONSISTENT",
         List(
-          ColumnDef("ID", SqlType.BigInt, false, autoIncrement = false),
-          ColumnDef("NAME", SqlType.Varchar(255), false)
+          ColumnDef("ID", DataType.BigInt, false, autoIncrement = false),
+          ColumnDef("NAME", DataType.Varchar(255), false)
         ),
         None,  // No primary key
         List.empty
@@ -357,8 +358,8 @@ object MigrationSpec extends ZIOSpecDefault {
       val actual = Some(TableDef(
         "MIG_TEST_INCONSISTENT",
         List(
-          ColumnDef("ID", SqlType.BigInt, false, autoIncrement = true),
-          ColumnDef("NAME", SqlType.Varchar(255), false)
+          ColumnDef("ID", DataType.BigInt, false, autoIncrement = true),
+          ColumnDef("NAME", DataType.Varchar(255), false)
         ),
         Some(List("ID")),  // Has primary key
         List.empty

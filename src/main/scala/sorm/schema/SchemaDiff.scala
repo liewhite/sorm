@@ -22,7 +22,7 @@ object SchemaDiff {
   private def schemaColToAst(col: ColumnDef): AstColumnDef =
     AstColumnDef(
       name = col.name,
-      dataType = col.sqlType.toDataType,
+      dataType = col.dataType,  // Now directly uses DataType
       nullable = col.nullable,
       autoIncrement = col.autoIncrement,
       defaultValue = col.defaultValue.map(d => Literal(d))
@@ -136,7 +136,7 @@ object SchemaDiff {
         // Columns to alter (type, nullability, or auto-increment changed)
         expected.columns.filter(c => actualColNames.contains(c.name)).foreach { expectedCol =>
           actualTable.column(expectedCol.name).foreach { actualCol =>
-            if (expectedCol.sqlType != actualCol.sqlType ||
+            if (expectedCol.dataType != actualCol.dataType ||
                 expectedCol.nullable != actualCol.nullable ||
                 expectedCol.autoIncrement != actualCol.autoIncrement ||
                 expectedCol.defaultValue != actualCol.defaultValue) {
