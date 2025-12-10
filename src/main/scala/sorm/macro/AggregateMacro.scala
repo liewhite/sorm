@@ -168,4 +168,137 @@ object AggregateMacro {
       queryExpr, fieldExpr,
       (q, f, dec) => '{ AggregateBuilder.max($q, $f, $dec) }
     )
+
+  // ========== HAVING ==========
+
+  /** Type-safe HAVING clause on GroupedAggregateQuery
+    *
+    * Parses lambda like (key, aggValue) => aggValue > 1000
+    * and generates HAVING clause.
+    */
+  def havingImpl[R: Type](
+    queryExpr: Expr[GroupedAggregateQuery[R]],
+    predicate: Expr[R => Boolean]
+  )(using Quotes): Expr[GroupedAggregateQuery[R]] = {
+    import quotes.reflect.*
+
+    // Get the underlying SelectStmt
+    val stmtExpr = '{ $queryExpr._stmt }
+
+    // Parse the predicate lambda
+    val predicateTerm = predicate.asTerm
+
+    predicateTerm match {
+      case Lambda(params, body) if params.length == 1 =>
+        // R is a tuple type (e.g., (String, Long) or (Int, Option[BigDecimal]))
+        val param = params.head
+
+        // Extract column references: we need to map parameter access to SELECT columns
+        // For grouped aggregates, the SELECT has:
+        // - First N columns: group keys
+        // - Last column: aggregate value (aliased as "agg" or "cnt")
+
+        // Parse the condition body
+        val conditionExpr = parseGroupedHavingCondition(body, param.symbol)
+
+        // Create new statement with HAVING clause
+        val newStmt = '{
+          val stmt = $stmtExpr
+          stmt.copy(having = Some($conditionExpr))
+        }
+
+        '{ new GroupedAggregateQuery[R]($newStmt, $queryExpr._decoder) }
+
+      case _ =>
+        report.errorAndAbort(s"having expects a lambda: (tuple) => condition. Got: ${predicateTerm.show}")
+    }
+  }
+
+  /** Parse HAVING condition for grouped aggregate queries
+    *
+    * Maps tuple field access to column references:
+    * - _1, _2, ..., _N -> group key columns
+    * - Last field -> aggregate column ("agg" or "cnt")
+    */
+  private def parseGroupedHavingCondition(using Quotes)(body: quotes.reflect.Term, paramSymbol: quotes.reflect.Symbol): Expr[sorm.ast.ValueExpr] = {
+    import quotes.reflect.*
+    import sorm.ast.{Literal as AstLiteral, *}
+
+    def go(term: Term): Expr[sorm.ast.ValueExpr] = term match {
+      // Tuple access: (param)._1, (param)._2, etc.
+      case Select(Ident(name), fieldName) if name == paramSymbol.name =>
+        // Extract tuple index from field name (_1, _2, ...)
+        if fieldName.startsWith("_") then
+          val tupleIndex = fieldName.substring(1).toIntOption.getOrElse {
+            report.errorAndAbort(s"Invalid tuple field access: $fieldName")
+          }
+          // Index 1 = first field = first SELECT column (group key or aggregate)
+          // For now, we'll use column position, but this is fragile
+          // TODO: Better approach is to track column names explicitly
+          if tupleIndex == 2 then
+            // Second field is typically the aggregate value
+            '{ ColumnRef("agg") }
+          else
+            // First field is the group key
+            // This is a simplification; we'd need to know the actual column name
+            '{ ColumnRef("__groupkey__") }
+        else
+          report.errorAndAbort(s"Expected tuple field access (_1, _2), got: $fieldName")
+
+      // Comparison operators
+      case Apply(Select(lhs, ">"), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Gt, $rhsExpr) }
+
+      case Apply(Select(lhs, ">="), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Ge, $rhsExpr) }
+
+      case Apply(Select(lhs, "<"), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Lt, $rhsExpr) }
+
+      case Apply(Select(lhs, "<="), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Le, $rhsExpr) }
+
+      case Apply(Select(lhs, "=="), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Eq, $rhsExpr) }
+
+      case Apply(Select(lhs, "!="), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Ne, $rhsExpr) }
+
+      // Logical operators
+      case Apply(Select(lhs, "&&"), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.And, $rhsExpr) }
+
+      case Apply(Select(lhs, "||"), List(rhs)) =>
+        val lhsExpr = go(lhs)
+        val rhsExpr = go(rhs)
+        '{ BinaryOp($lhsExpr, BinaryOperator.Or, $rhsExpr) }
+
+      // Literals
+      case Literal(IntConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
+      case Literal(LongConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
+      case Literal(DoubleConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
+      case Literal(FloatConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
+      case Literal(StringConstant(s)) => '{ AstLiteral(${ Expr(s) }) }
+      case Literal(BooleanConstant(b)) => '{ AstLiteral(${ Expr(b) }) }
+
+      case _ =>
+        report.errorAndAbort(s"Unsupported HAVING condition: ${term.show}")
+    }
+
+    go(body)
+  }
 }

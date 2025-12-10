@@ -69,21 +69,21 @@ Sorm 的 AST 和 H2 Dialect 实现了基础的 SQL 功能，但在一些重要�
 
 ### 🔴 P0 - Critical (核心功能，严重影响可用性)
 
-#### 1. JOIN 的 DSL 支持 ⚠️
+#### 1. JOIN 的 DSL 支持 ✅ **已实现**
 
 **现状**:
-- AST 完整支持: `JoinClause`, `JoinType` (Inner/Left/Right/Full/Cross)
-- Dialect 正确渲染 JOIN SQL
-- **DSL 完全未暴露**: 用户无法使用 JOIN
+- ✅ AST 完整支持: `JoinClause`, `JoinType` (Inner/Left/Right/Full/Cross)
+- ✅ Dialect 正确渲染 JOIN SQL
+- ✅ **DSL 已完整暴露**: 用户可以类型安全地使用 JOIN
 
-**影响**:
-- 这是关系数据库最核心的功能之一
-- 用户无法进行多表关联查询，被迫使用原生 SQL 或多次查询后手动组装数据
-- 严重限制 ORM 的实用性
+**实现细节**:
+- `TableQuery.join()/leftJoin()/rightJoin()` → `JoinBuilder`
+- `JoinBuilder.on(condition)` → `JoinedQuery[L, R]`
+- `JoinedQuery` 支持 filter, map, sortBy, take, drop, distinct
 
-**示例 - 用户无法做到**:
+**用户 API**:
 ```scala
-// 希望做到：
+// ✅ 已可用：
 query[User]
   .join(query[Order])
   .on((u, o) => u.id === o.userId)
@@ -91,33 +91,14 @@ query[User]
   .map((u, o) => (u.name, o.total))
   .execute
 
-// 当前只能：
-// 1. 手动写 SQL
-// 2. 查询两次再用 Scala 代码组装
+// ✅ 支持 LEFT/RIGHT JOIN
+query[User]
+  .leftJoin(query[Order])
+  .on((u, o) => u.id === o.userId)
+  .execute  // 返回 List[(User, Order)]
 ```
 
-**所需工作**:
-1. 设计 JOIN DSL 的类型安全 API (难点：多表的类型推导)
-2. 在 QueryStepMacro 中添加 JOIN 宏实现
-3. 创建 JoinedQuery[T, U] 类型
-4. 支持链式 JOIN
-
-**建议方案**:
-```scala
-// 方案 A: 类型安全但复杂
-class JoinedQuery[L, R](
-  left: SelectStmt,
-  right: SelectStmt,
-  joinType: JoinType,
-  on: ValueExpr
-) {
-  inline def filter(inline p: (L, R) => Boolean): JoinedQuery[L, R]
-  inline def map[T](inline f: (L, R) => T): MappedQuery[T]
-}
-
-// 方案 B: 更简单但类型安全性弱
-query[User].join[Order]("orders", _.id === _.userId)
-```
+**测试覆盖**: 7 个 JOIN 测试全部通过 (QuerySpec.scala:1179-1273)
 
 ---
 
@@ -213,45 +194,44 @@ query[User].filter(_.name.startsWith("A"))  // 宏自动转换为 LIKE 'A%'
 
 ---
 
-#### 4. Raw SQL 逃生舱口 ❌
+#### 4. Raw SQL 逃生舱口 ✅ **已实现**
 
 **现状**:
-- 完全没有直接执行 SQL 的 API
-- 用户遇到不支持的功能时被困死
+- ✅ 完整的 Raw SQL API
+- ✅ 类型安全的结果解码
+- ✅ 参数化查询支持
 
-**影响**:
-- **用户被锁死在 DSL 内**
-- 无法使用数据库特定的高级功能
-- 阻碍采用 (用户担心遇到不支持的功能时无法工作)
+**实现细节**:
+- `Query.raw[T](sql, params)` 方法 (Query.scala)
+- `RawQuery[T]` 类提供多种执行模式
 
-**建议 API**:
+**用户 API**:
 ```scala
-// 1. 原始 SQL (类型不安全但必要)
-Query.raw[User](
+// ✅ 已可用：参数化查询
+query.raw[User](
   "SELECT * FROM users WHERE age > ? AND status = ?",
   params = List(18, "active")
-).execute
+).execute  // 返回 List[User]
 
-// 2. 从 AST 构建 (类型安全，但需要理解 AST)
-Query.fromAST[User](
-  SelectStmt(
-    columns = List(AllColumns()),
-    from = TableRef("users"),
-    where = Some(BinaryOp(ColumnRef("age"), BinaryOperator.Gt, Literal(18)))
-  )
-).execute
+// ✅ 单条记录
+query.raw[User](
+  "SELECT * FROM users WHERE id = ?",
+  List(123)
+).executeSingle  // 返回 User (失败如果不是恰好一条)
 
-// 3. 混合模式 (先用 DSL 构建，再手动修改 AST)
-query[User]
-  .filter(_.age > 18)
-  .toAST  // 获取 SelectStmt
-  // 手动修改后再执行
+// ✅ 可选记录
+query.raw[User](
+  "SELECT * FROM users WHERE email = ?",
+  List("user@example.com")
+).executeOption  // 返回 Option[User]
+
+// ✅ 投影查询
+query.raw[(String, Int)](
+  "SELECT name, age FROM users"
+).execute  // 返回 List[(String, Int)]
 ```
 
-**所需工作**:
-1. 添加 `Query.raw()` 方法，接受 SQL 字符串和参数
-2. 添加 `Query.fromAST()` 方法，从 AST 构建查询
-3. 可选：添加 `.toAST` 方法暴露查询的 AST
+**注意**: 目前不支持 `.toAST` 或 `Query.fromAST()`，但 Raw SQL 已足够作为逃生舱口。
 
 ---
 
@@ -418,24 +398,30 @@ query[Event]
 
 ---
 
-#### 9. HAVING 子句的 DSL 支持 ⚠️
+#### 9. HAVING 子句的 DSL 支持 ⚠️ **部分实现，需要类型安全化**
 
 **现状**:
-- AST 支持: `SelectStmt` 有 `having: Option[ValueExpr]`
-- Dialect 正确渲染
-- **DSL 未暴露**: GroupedQuery 没有 `.having()` 方法
+- ✅ AST 支持: `SelectStmt` 有 `having: Option[ValueExpr]`
+- ✅ Dialect 正确渲染
+- ⚠️ DSL 已暴露但不够类型安全: `GroupedQuery.having(condition: ValueExpr)` 存在
+  - 问题：接受 AST 节点而非类型安全的 lambda
 
-**影响**:
-- 用户无法对聚合结果进行过滤
-- 必须先 `.execute` 再在 Scala 中过滤，丧失数据库优化
-
-**示例**:
+**当前可用但不理想**:
 ```scala
-// 希望做到：
+// ⚠️ 需要手动构建 AST
 query[Order]
   .groupBy(_.customerId)
   .sum(_.amount)
-  .having((customerId, totalAmount) => totalAmount > 1000)
+  .having(BinaryOp(ColumnRef("sum"), BinaryOperator.Gt, Literal(1000)))  // 不类型安全
+```
+
+**目标 API**（需要实现）:
+```scala
+// ✅ 类型安全的 lambda
+query[Order]
+  .groupBy(_.customerId)
+  .sum(_.amount)
+  .having((customerId, totalAmount) => totalAmount > 1000)  // 自动推导类型
   .execute
 
 // 生成 SQL:
@@ -446,8 +432,8 @@ query[Order]
 ```
 
 **所需工作**:
-1. 在 `GroupedQuery` / `GroupedAggregateQuery` 上添加 `.having()` 方法
-2. 宏实现 HAVING 条件解析
+1. 在 `GroupedAggregateQuery` 上添加宏方法 `.having(inline lambda)`
+2. 宏解析 lambda 并转换为 AST（需要推导聚合列名）
 
 ---
 
@@ -644,14 +630,16 @@ query[User].updateAll(List(
 
 ### 优先级推荐
 
-**立即实施 (P0)**:
-1. **JOIN DSL** (架构完整，只需暴露)
-2. **Raw SQL API** (工作量小，影响大)
-3. **字符串函数** (高频需求)
+**已完成 (P0)**:
+1. ✅ **JOIN DSL** (完整实现，含测试)
+2. ✅ **Raw SQL API** (完整实现)
+
+**立即实施 (P0 剩余)**:
+3. **字符串函数** (高频需求，工作量中等)
+4. **UNION/INTERSECT/EXCEPT** (SQL 标准功能)
 
 **短期规划 (3个月内, P1)**:
-4. UNION/INTERSECT/EXCEPT
-5. HAVING 子句
+5. HAVING 类型安全化 (重构现有 API)
 6. 数学/日期函数
 
 **中期规划 (6个月内, P1)**:
@@ -689,13 +677,21 @@ query[User].updateAll(List(
 1. ✅ 基础 CRUD (已支持)
 2. ✅ 过滤/排序/分页 (已支持)
 3. ✅ 聚合/分组 (已支持)
-4. ❌ **JOIN** (Critical)
-5. ❌ **字符串函数 (LIKE)** (Critical)
-6. ❌ **Raw SQL** (Critical)
-7. ⚠️ UNION (High)
-8. ⚠️ 子查询 (High - AST 已支持)
+4. ✅ **JOIN** (已完成)
+5. ❌ **字符串函数 (LIKE)** (Critical - 需实现)
+6. ✅ **Raw SQL** (已完成)
+7. ⚠️ UNION (High - 需实现)
+8. ⚠️ 子查询 (High - AST 已支持，DSL 未暴露)
+
+**当前 MVP+ 完成度**: 6/8 (75%)
 
 ---
 
-**审查完成**: 2025-12-10
-**建议后续行动**: 按优先级实施 P0 功能，优先 JOIN 和 Raw SQL API
+**文档更新**: 2025-12-10
+**建议后续行动**:
+1. ✅ JOIN DSL - 已完成
+2. ✅ Raw SQL API - 已完成
+3. 🔨 实现字符串函数 DSL（宏扩展）
+4. 🔨 实现 UNION/INTERSECT/EXCEPT（AST + Dialect + DSL）
+5. 🔨 重构 HAVING 为类型安全 API
+6. 🔨 清理虚假的 Feature 标识

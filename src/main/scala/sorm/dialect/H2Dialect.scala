@@ -8,11 +8,11 @@ object H2Dialect extends Dialect {
   val name: String = "H2"
 
   val supportedFeatures: Set[Feature] = Set(
-    Feature.Returning,
-    Feature.NullsFirstLast,
-    Feature.LimitOffset,
-    Feature.AutoIncrement,
-    Feature.CTE
+    Feature.Returning,      // H2 supports via RETURN_GENERATED_KEYS
+    Feature.NullsFirstLast, // NULLS FIRST/LAST supported
+    Feature.LimitOffset,    // LIMIT/OFFSET supported
+    Feature.AutoIncrement   // AUTO_INCREMENT supported
+    // Note: CTE, Upsert, WindowFunctions removed - not yet implemented in AST
   )
 
   override def quoteIdentifier(name: String): String = s""""$name""""

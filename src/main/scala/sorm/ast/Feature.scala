@@ -4,6 +4,9 @@ package sorm.ast
   *
   * 用于标识 SQL 语句需要哪些方言特定功能，
   * 以及某个方言支持哪些功能。
+  *
+  * ⚠️ 只有在 AST 中已实现的功能才应该在这里列出。
+  *    未实现的功能不应该被标记为"支持"。
   */
 enum Feature:
   /** INSERT/UPDATE/DELETE ... RETURNING */
@@ -18,20 +21,23 @@ enum Feature:
   /** SELECT TOP N (SQL Server 风格) */
   case TopN
 
-  /** INSERT ... ON CONFLICT (PostgreSQL) / ON DUPLICATE KEY (MySQL) */
-  case Upsert
-
-  /** 窗口函数 OVER (PARTITION BY ...) */
-  case WindowFunctions
-
-  /** CTE: WITH ... AS */
-  case CTE
-
   /** SERIAL/BIGSERIAL 自增类型 (PostgreSQL) */
   case SerialType
 
   /** AUTO_INCREMENT (MySQL/H2) */
   case AutoIncrement
 
-  /** JSON 操作符 */
-  case JsonOperators
+  // ========== 以下功能暂未实现，移除标识 ==========
+  // TODO: 实现后重新添加
+
+  // /** INSERT ... ON CONFLICT (PostgreSQL) / ON DUPLICATE KEY (MySQL) */
+  // case Upsert
+
+  // /** 窗口函数 OVER (PARTITION BY ...) */
+  // case WindowFunctions
+
+  // /** CTE: WITH ... AS */
+  // case CTE
+
+  // /** JSON 操作符 */
+  // case JsonOperators

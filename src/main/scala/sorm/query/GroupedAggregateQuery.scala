@@ -4,6 +4,7 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.`macro`.AggregateMacro
 import zio.*
 import java.sql.SQLException
 
@@ -34,6 +35,20 @@ final class GroupedAggregateQuery[R](
   /** Execute and return the list of grouped aggregate values */
   def execute: ZIO[DbContext, SQLException, List[R]] =
     QueryExecutor.executeGroupedAggregate(_stmt, _decoder)
+
+  /** Add type-safe HAVING clause
+    *
+    * Example:
+    * {{{
+    * query[Order]
+    *   .groupBy(_.customerId)
+    *   .sum(_.amount)
+    *   .having((customerId, totalAmount) => totalAmount > 1000)
+    *   .execute
+    * }}}
+    */
+  inline def having(inline predicate: R => Boolean): GroupedAggregateQuery[R] =
+    ${ AggregateMacro.havingImpl[R]('{ this }, 'predicate) }
 }
 
 object GroupedAggregateQuery {
