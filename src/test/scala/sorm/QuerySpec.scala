@@ -1363,6 +1363,37 @@ object QuerySpec extends ZIOSpecDefault {
       )
     },
 
+    // ========== Date/Time Function Tests ==========
+
+    test("filter with LocalDateTime.now should work with isAfter") {
+      for {
+        _ <- initDb
+        // Insert article with times relative to now
+        now = java.time.LocalDateTime.now()
+        pastTime = now.minusHours(2)
+        _ <- query[Article].insert(Article(0, "Old", None, 0, pastTime)).execute
+        // Query articles created after now (should return empty)
+        results <- query[Article]
+          .filter(a => a.createdAt.isAfter(java.time.LocalDateTime.now()))
+          .execute
+      } yield assertTrue(
+        results.isEmpty  // pastTime is before now
+      )
+    },
+
+    test("filter with LocalDateTime.now and isAfter should generate CURRENT_TIMESTAMP") {
+      for {
+        _ <- initDb
+        q = query[Article]
+          .filter(a => a.createdAt.isAfter(java.time.LocalDateTime.now()))
+        sql = q.sql
+      } yield assertTrue(
+        sql.contains("CURRENT_TIMESTAMP"),
+        sql.contains(">"),  // isAfter should be translated to >
+        !sql.contains("?")  // Should not have parameter placeholder
+      )
+    },
+
     // TODO: round/ceil/floor/sqrt need type conversion handling - to be implemented later
     // test("filter with Math.round should work") {
     //   for {

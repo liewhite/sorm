@@ -365,6 +365,17 @@ object QueryStepMacro {
         val innerCond = parseConditionBodyToAST(inner, paramName, schema)
         '{ UnaryOp(UnaryOperator.Not, $innerCond) }
 
+      // Date comparison: isAfter/isBefore methods
+      case Apply(Select(fieldAccess, "isAfter"), List(rhs)) =>
+        val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+        val valueExpr = extractValueToLiteral(rhs)
+        '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Gt, $valueExpr) }
+
+      case Apply(Select(fieldAccess, "isBefore"), List(rhs)) =>
+        val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+        val valueExpr = extractValueToLiteral(rhs)
+        '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Lt, $valueExpr) }
+
       // String methods: startsWith, endsWith, contains
       case Apply(Select(fieldAccess, "startsWith"), List(Literal(StringConstant(str)))) =>
         val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
@@ -466,9 +477,26 @@ object QueryStepMacro {
       case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
       case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+
+      // LocalDate.now() -> CURRENT_DATE
+      case Apply(Select(localDateObj, "now"), Nil) if isLocalDateObject(localDateObj.show) =>
+        '{ FunctionCall("CURRENT_DATE", Nil) }
+
+      // LocalDateTime.now() -> CURRENT_TIMESTAMP
+      case Apply(Select(localDateTimeObj, "now"), Nil) if isLocalDateTimeObject(localDateTimeObj.show) =>
+        '{ FunctionCall("CURRENT_TIMESTAMP", Nil) }
+
       case _ =>
         '{ sorm.ast.Literal(${ term.asExpr }) }
     }
+  }
+
+  private def isLocalDateObject(objName: String): Boolean = {
+    objName.contains("LocalDate") && !objName.contains("LocalDateTime")
+  }
+
+  private def isLocalDateTimeObject(objName: String): Boolean = {
+    objName.contains("LocalDateTime")
   }
 
   /** Parse projection and return field names */
