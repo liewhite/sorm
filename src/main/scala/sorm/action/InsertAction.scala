@@ -41,14 +41,6 @@ final class InsertAction[T <: Product](
   inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
     ${ QueryStepMacro.returningImpl[T, R]('{ this }, 'f) }
 
-  /** Specify conflict columns for UPSERT (ON CONFLICT) - PostgreSQL/SQLite */
-  inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T] =
-    ${ QueryStepMacro.onConflictImpl[T]('{ this }, 'conflictSelector) }
-
-  /** MySQL-specific: ON DUPLICATE KEY UPDATE */
-  inline def onDuplicateKeyUpdate(inline updateExpr: T => T): InsertAction[T] =
-    ${ QueryStepMacro.onDuplicateKeyUpdateImpl[T]('{ this }, 'updateExpr) }
-
   /** Get returning columns */
   def getReturningColumns: Option[List[String]] = _stmt.returning
 

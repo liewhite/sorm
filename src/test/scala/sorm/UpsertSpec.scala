@@ -4,7 +4,8 @@ import zio.test.*
 import zio.test.Assertion.*
 import sorm.annotation.{table, column, pk}
 import sorm.codec.Decoder
-import sorm.dialect.{PostgresDialect, MySQLDialect, SQLiteDialect, H2Dialect}
+import sorm.dialect.{PostgresDialect, MySQLDialect, SQLiteDialect, H2Dialect, DialectType}
+import sorm.connection.DbContext
 
 // Test entity for upsert tests
 @table("users")
@@ -23,6 +24,8 @@ object UpsertSpec extends ZIOSpecDefault {
     // ========== PostgreSQL Tests ==========
     suite("PostgreSQL ON CONFLICT")(
       test("ON CONFLICT DO UPDATE - single conflict column") {
+        // 类型安全的 DbContext，使得 onConflict 在编译时可用
+        given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
         given sorm.dialect.Dialect = PostgresDialect
 
         val action = query[UpsertUser]
@@ -37,6 +40,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("ON CONFLICT DO UPDATE - multiple conflict columns") {
+        given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
         given sorm.dialect.Dialect = PostgresDialect
 
         val action = query[UpsertUser]
@@ -51,6 +55,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("ON CONFLICT DO NOTHING") {
+        given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
         given sorm.dialect.Dialect = PostgresDialect
 
         val action = query[UpsertUser]
@@ -65,6 +70,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("ON CONFLICT DO UPDATE with RETURNING") {
+        given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
         given sorm.dialect.Dialect = PostgresDialect
 
         val action = query[UpsertUser]
@@ -83,6 +89,8 @@ object UpsertSpec extends ZIOSpecDefault {
     // ========== MySQL Tests ==========
     suite("MySQL ON DUPLICATE KEY UPDATE")(
       test("ON DUPLICATE KEY UPDATE - basic") {
+        // 类型安全的 DbContext，使得 onDuplicateKeyUpdate 在编译时可用
+        given DbContext[DialectType.MySQL] = null.asInstanceOf[DbContext[DialectType.MySQL]]
         given sorm.dialect.Dialect = MySQLDialect
 
         val action = query[UpsertUser]
@@ -96,6 +104,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("ON DUPLICATE KEY UPDATE - partial update") {
+        given DbContext[DialectType.MySQL] = null.asInstanceOf[DbContext[DialectType.MySQL]]
         given sorm.dialect.Dialect = MySQLDialect
 
         val action = query[UpsertUser]
@@ -112,6 +121,7 @@ object UpsertSpec extends ZIOSpecDefault {
     // ========== SQLite Tests ==========
     suite("SQLite ON CONFLICT")(
       test("ON CONFLICT DO UPDATE - single conflict column") {
+        given DbContext[DialectType.SQLite] = null.asInstanceOf[DbContext[DialectType.SQLite]]
         given sorm.dialect.Dialect = SQLiteDialect
 
         val action = query[UpsertUser]
@@ -126,6 +136,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("ON CONFLICT DO NOTHING") {
+        given DbContext[DialectType.SQLite] = null.asInstanceOf[DbContext[DialectType.SQLite]]
         given sorm.dialect.Dialect = SQLiteDialect
 
         val action = query[UpsertUser]
@@ -140,68 +151,15 @@ object UpsertSpec extends ZIOSpecDefault {
       }
     ),
 
-    // ========== Error Handling Tests ==========
-    suite("Error Handling")(
-      test("PostgreSQL rejects ON DUPLICATE KEY UPDATE") {
-        given sorm.dialect.Dialect = PostgresDialect
-
-        val action = query[UpsertUser]
-          .insert(UpsertUser(1, "Alice", 25, "alice@example.com"))
-          .onDuplicateKeyUpdate(u => u.copy(name = "Alice Updated"))
-
-        assertTrue(
-          try {
-            action.sql
-            false
-          } catch {
-            case _: UnsupportedOperationException => true
-            case _ => false
-          }
-        )
-      },
-
-      test("MySQL rejects ON CONFLICT") {
-        given sorm.dialect.Dialect = MySQLDialect
-
-        val action = query[UpsertUser]
-          .insert(UpsertUser(1, "Alice", 25, "alice@example.com"))
-          .onConflict(u => u.id)
-          .doUpdate(u => u.copy(name = "Alice Updated"))
-
-        assertTrue(
-          try {
-            action.sql
-            false
-          } catch {
-            case _: UnsupportedOperationException => true
-            case _ => false
-          }
-        )
-      },
-
-      test("H2 rejects ON CONFLICT") {
-        given sorm.dialect.Dialect = H2Dialect
-
-        val action = query[UpsertUser]
-          .insert(UpsertUser(1, "Alice", 25, "alice@example.com"))
-          .onConflict(u => u.id)
-          .doUpdate(u => u.copy(name = "Alice Updated"))
-
-        assertTrue(
-          try {
-            action.sql
-            false
-          } catch {
-            case _: UnsupportedOperationException => true
-            case _ => false
-          }
-        )
-      }
-    ),
+    // ========== Compile-Time Safety Tests (removed runtime error tests) ==========
+    // Note: MySQL users cannot call .onConflict - it will not compile
+    // Note: PostgreSQL/SQLite users cannot call .onDuplicateKeyUpdate - it will not compile
+    // These are now compile-time guarantees, not runtime checks!
 
     // ========== Batch Insert with Upsert ==========
     suite("Batch Insert with Upsert")(
       test("PostgreSQL - batch insert with ON CONFLICT") {
+        given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
         given sorm.dialect.Dialect = PostgresDialect
 
         val users = List(
@@ -222,6 +180,7 @@ object UpsertSpec extends ZIOSpecDefault {
       },
 
       test("MySQL - batch insert with ON DUPLICATE KEY UPDATE") {
+        given DbContext[DialectType.MySQL] = null.asInstanceOf[DbContext[DialectType.MySQL]]
         given sorm.dialect.Dialect = MySQLDialect
 
         val users = List(

@@ -13,6 +13,9 @@ package object sorm {
   type Query = dsl.Query
   val Query = dsl.Query
 
+  // Dialect-specific extension methods
+  export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, onConflict_h2}
+
   // Query types
   type TableQuery[T <: Product] = query.TableQuery[T]
   type FilteredQuery[T <: Product] = query.FilteredQuery[T]
@@ -52,6 +55,8 @@ package object sorm {
   // Dialect
   type Dialect = dialect.Dialect
   val H2Dialect = dialect.H2Dialect
+  type DialectType = dialect.DialectType
+  val DialectType = dialect.DialectType
 
   // Schema
   type TableDef = schema.TableDef
