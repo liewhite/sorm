@@ -3,6 +3,7 @@ package sorm.query
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
+import sorm.dialect.DialectType
 import sorm.dialect.Dialect
 import zio.*
 import java.sql.SQLException
@@ -13,8 +14,8 @@ import java.sql.SQLException
   *
   * Example:
   * {{{
-  * query[User].count.execute        // ZIO[DbContext, SQLException, Long]
-  * query[User].sum(_.age).execute   // ZIO[DbContext, SQLException, Option[BigDecimal]]
+  * query[User].count.execute        // ZIO[DbContext[DialectType], SQLException, Long]
+  * query[User].sum(_.age).execute   // ZIO[DbContext[DialectType], SQLException, Option[BigDecimal]]
   * }}}
   */
 final class AggregateQuery[R](
@@ -45,7 +46,7 @@ final class AggregateQuery[R](
     * - No need for executeSingle: aggregates never return multiple rows
     * - No need for executeOption: aggregates always return a row (use Option[T] type for nullable results)
     */
-  def execute: ZIO[DbContext, SQLException, R] =
+  def execute: ZIO[DbContext[DialectType], SQLException, R] =
     QueryExecutor.executeAggregate(_stmt, _decoder)
 }
 

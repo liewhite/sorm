@@ -3,6 +3,7 @@ package sorm.action
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
+import sorm.dialect.DialectType
 import sorm.dialect.Dialect
 import sorm.query.QueryExecutor
 import sorm.`macro`.QueryStepMacro
@@ -32,7 +33,7 @@ final class InsertAction[T <: Product](
     else dialect.renderInsert(_stmt).inlinedSQL
 
   /** Execute insert and return affected row count */
-  def execute: ZIO[DbContext, SQLException, Long] =
+  def execute: ZIO[DbContext[DialectType], SQLException, Long] =
     if isNoOp then ZIO.succeed(0L)
     else QueryExecutor.executeInsert(_stmt)
 

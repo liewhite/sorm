@@ -3,6 +3,7 @@ package sorm.action
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
+import sorm.dialect.DialectType
 import sorm.dialect.Dialect
 import sorm.query.QueryExecutor
 import zio.*
@@ -27,11 +28,11 @@ final class InsertReturning[R](
   def sqlWithParams(using dialect: Dialect): String = dialect.renderInsert(_stmt).inlinedSQL
 
   /** Execute insert and return the generated value */
-  def execute: ZIO[DbContext, SQLException, R] =
+  def execute: ZIO[DbContext[DialectType], SQLException, R] =
     QueryExecutor.executeInsertReturning(_stmt, _decoder)
 
   /** Execute insert and return the generated value as Option */
-  def executeOption: ZIO[DbContext, SQLException, Option[R]] =
+  def executeOption: ZIO[DbContext[DialectType], SQLException, Option[R]] =
     QueryExecutor.executeInsertReturningOption(_stmt, _decoder)
 
   // ========== Internal Accessors ==========

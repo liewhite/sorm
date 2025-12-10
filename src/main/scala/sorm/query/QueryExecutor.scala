@@ -4,6 +4,7 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
 import sorm.connection.DbContext
+import sorm.dialect.DialectType
 import zio.*
 import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
 
@@ -16,7 +17,7 @@ object QueryExecutor {
   def executeSelect[T](
     stmt: SelectStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext, SQLException, List[T]] =
+  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
     executeSelectWithParams(stmt, Nil, decoder)
 
   /** 执行聚合查询，返回单个值
@@ -26,8 +27,8 @@ object QueryExecutor {
   def executeAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R]
-  ): ZIO[DbContext, SQLException, R] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, R] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.render(stmt)
         executeAggregateInternal(conn, rendered, decoder)
@@ -41,7 +42,7 @@ object QueryExecutor {
   def executeGroupedAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R]
-  ): ZIO[DbContext, SQLException, List[R]] =
+  ): ZIO[DbContext[DialectType], SQLException, List[R]] =
     executeSelect(stmt, decoder)  // 复用现有逻辑
 
   /** 执行 SELECT 语句 (带额外参数) */
@@ -49,8 +50,8 @@ object QueryExecutor {
     stmt: SelectStmt,
     extraParams: List[Any],
     decoder: Decoder[T]
-  ): ZIO[DbContext, SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.render(stmt)
         executeQueryInternal(conn, rendered, extraParams, decoder)
@@ -62,8 +63,8 @@ object QueryExecutor {
     sql: String,
     params: List[Any],
     decoder: Decoder[T]
-  ): ZIO[DbContext, SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         executeQueryInternal(conn, RenderedSQL(sql, params), Nil, decoder)
       }
@@ -109,8 +110,8 @@ object QueryExecutor {
   // ========== INSERT 执行 ==========
 
   /** 执行 INSERT 语句，返回影响的行数 */
-  def executeInsert(stmt: InsertStmt): ZIO[DbContext, SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  def executeInsert(stmt: InsertStmt): ZIO[DbContext[DialectType], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeUpdateInternal(conn, rendered)
@@ -121,8 +122,8 @@ object QueryExecutor {
   def executeInsertReturning[T](
     stmt: InsertStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext, SQLException, T] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, T] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeInsertReturningInternal(conn, rendered, decoder)
@@ -133,8 +134,8 @@ object QueryExecutor {
   def executeInsertReturningOption[T](
     stmt: InsertStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext, SQLException, Option[T]] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, Option[T]] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeInsertReturningOptionInternal(conn, rendered, decoder)
@@ -178,8 +179,8 @@ object QueryExecutor {
   // ========== UPDATE 执行 ==========
 
   /** 执行 UPDATE 语句，返回影响的行数 */
-  def executeUpdate(stmt: UpdateStmt): ZIO[DbContext, SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  def executeUpdate(stmt: UpdateStmt): ZIO[DbContext[DialectType], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderUpdate(stmt)
         executeUpdateInternal(conn, rendered)
@@ -189,8 +190,8 @@ object QueryExecutor {
   // ========== DELETE 执行 ==========
 
   /** 执行 DELETE 语句，返回影响的行数 */
-  def executeDelete(stmt: DeleteStmt): ZIO[DbContext, SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  def executeDelete(stmt: DeleteStmt): ZIO[DbContext[DialectType], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderDelete(stmt)
         executeUpdateInternal(conn, rendered)
@@ -200,8 +201,8 @@ object QueryExecutor {
   // ========== DDL 执行 ==========
 
   /** 执行 CREATE TABLE 语句 */
-  def executeCreateTable(stmt: CreateTableStmt): ZIO[DbContext, SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  def executeCreateTable(stmt: CreateTableStmt): ZIO[DbContext[DialectType], SQLException, Unit] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderCreateTable(stmt)
         val ps = conn.prepareStatement(rendered.sql)
@@ -213,8 +214,8 @@ object QueryExecutor {
     }
 
   /** 执行任意 DDL 语句 */
-  def executeDDL(sql: String): ZIO[DbContext, SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  def executeDDL(sql: String): ZIO[DbContext[DialectType], SQLException, Unit] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         val stmt = conn.createStatement()
         try {
@@ -230,8 +231,8 @@ object QueryExecutor {
   def executeUpdateSQL(
     sql: String,
     params: List[Any]
-  ): ZIO[DbContext, SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext] { ctx =>
+  ): ZIO[DbContext[DialectType], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
       ctx.withConnection { conn =>
         executeUpdateInternal(conn, RenderedSQL(sql, params))
       }

@@ -1,6 +1,6 @@
 package sorm.dsl
 
-import sorm.dialect.{Dialect, H2Dialect}
+import sorm.dialect.{Dialect, DialectType, H2Dialect}
 import sorm.query.{TableQuery, RawQuery}
 import sorm.codec.Decoder
 import sorm.`macro`.QueryStepMacro
@@ -40,17 +40,17 @@ class Query(val dialect: Dialect) {
     * }
     * }}}
     */
-  def transaction[R, A](block: ZIO[R & DbContext, SQLException, A]): ZIO[R & DataSource, SQLException, A] =
+  def transaction[R, A](block: ZIO[R & DbContext[DialectType], SQLException, A]): ZIO[R & DataSource, SQLException, A] =
     ZIO.serviceWithZIO[DataSource] { ds =>
       Transaction.run(ds, dialect)(block)
     }
 
   /** Run with savepoint support within a transaction */
-  def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext, SQLException, A]): ZIO[R & DbContext, SQLException, A] =
+  def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext[DialectType], SQLException, A]): ZIO[R & DbContext[DialectType], SQLException, A] =
     Transaction.withSavepoint(name)(block)
 
   /** Create DbContext layer for this dialect */
-  def dbContextLayer: ZLayer[DataSource, Nothing, DbContext] =
+  def dbContextLayer: ZLayer[DataSource, Nothing, DbContext[DialectType]] =
     DbContext.layer(dialect)
 
   // ========== Schema Migration Methods ==========
