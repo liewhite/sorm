@@ -98,8 +98,8 @@ final class FilteredQuery[T <: Product](
   // ========== Aggregate Methods ==========
 
   /** Count records */
-  inline def count: AggregateQuery[Long] =
-    ${ AggregateMacro.countFilteredImpl[T]('{ this }) }
+  def count: AggregateQuery[Long] =
+    AggregateBuilder.count(this)
 
   /** Sum of field */
   inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =

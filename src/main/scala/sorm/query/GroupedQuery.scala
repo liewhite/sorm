@@ -35,11 +35,8 @@ final class GroupedQuery[T <: Product, K](
     new GroupedQuery[T, K](tableName, groupFields, whereCondition, Some(condition), keyDecoder)
 
   /** Grouped COUNT(*) - returns GroupedAggregateQuery[(K, Long)] */
-  def count: GroupedAggregateQuery[(K, Long)] = {
-    val stmt = buildAggregateStmt(ExprColumn(Count(), Some("cnt")))
-    val decoder = createTupleDecoder[Long]
-    GroupedAggregateQuery[(K, Long)](stmt, decoder)
-  }
+  def count: GroupedAggregateQuery[(K, Long)] =
+    AggregateBuilder.count(this)
 
   /** Type-safe sum aggregation on grouped query */
   inline def sum[R](inline f: T => R): GroupedAggregateQuery[(K, Option[BigDecimal])] =
@@ -56,29 +53,6 @@ final class GroupedQuery[T <: Product, K](
   /** Type-safe max aggregation on grouped query */
   inline def max[R](inline f: T => R): GroupedAggregateQuery[(K, Option[R])] =
     ${ AggregateMacro.maxGroupedImpl[T, K, R]('{ this }, 'f) }
-
-  // ========== Internal Helpers ==========
-
-  private def buildAggregateStmt(aggColumn: SelectColumn): SelectStmt = {
-    val groupByColumns = groupFields.map(n => ExprColumn(ColumnRef(n)))
-    SelectStmt(
-      columns = groupByColumns :+ aggColumn,
-      from = TableRef(tableName),
-      where = whereCondition,
-      groupBy = groupFields.map(ColumnRef(_)),
-      having = havingCondition
-    )
-  }
-
-  private def createTupleDecoder[V](using vDecoder: Decoder[V]): Decoder[(K, V)] =
-    new Decoder[(K, V)] {
-      def decode(rs: java.sql.ResultSet, index: Int): (K, V) = {
-        val key = keyDecoder.decode(rs, index)
-        val value = vDecoder.decode(rs, index + keyDecoder.arity)
-        (key, value)
-      }
-      override def arity: Int = keyDecoder.arity + vDecoder.arity
-    }
 
   // ========== Internal Accessors ==========
 

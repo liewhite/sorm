@@ -41,19 +41,6 @@ object AggregateMacro {
     builderCall(queryExpr, Expr(fieldName), decoder)
   }
 
-  // ========== COUNT (不需要字段) ==========
-
-  /** COUNT on TableQuery */
-  def countTableImpl[T <: Product : Type](queryExpr: Expr[TableQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
-    '{ AggregateBuilder.count($queryExpr) }
-
-  /** COUNT on FilteredQuery */
-  def countFilteredImpl[T <: Product : Type](queryExpr: Expr[FilteredQuery[T]])(using Quotes): Expr[AggregateQuery[Long]] =
-    '{ AggregateBuilder.count($queryExpr) }
-
-  /** COUNT on GroupedQuery - 保持原有实现，因为返回类型不同 */
-  // GroupedQuery.count 已在 GroupedQuery 类中定义
-
   // ========== SUM ==========
 
   /** SUM on TableQuery */
