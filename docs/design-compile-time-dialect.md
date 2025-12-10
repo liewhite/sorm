@@ -523,3 +523,133 @@ val ctx = DbContext.forMySQL(ds)  // 推导为 DbContext[Dialect.MySQL]?
 ---
 
 **建议**: 先完成P0的Schema模块重构，再考虑此方案。这个方案虽然优雅，但不是当前最紧迫的问题。
+
+---
+
+## 实施记录 (2025-12-10)
+
+### 最终实施方案
+
+采用了 **方案4 (混合方案)** 的简化版本，结合 Phantom Types + Extension Methods，实现了编译时类型安全的方言特定API。
+
+### 实施细节
+
+#### Phase 1-4: 基础架构 ✅ 已完成
+
+1. **DialectType.scala**: 定义 Phantom Type 标记
+   ```scala
+   sealed trait DialectType
+   object DialectType {
+     sealed trait MySQL extends DialectType
+     sealed trait PostgreSQL extends DialectType
+     sealed trait H2 extends DialectType
+     sealed trait SQLite extends DialectType
+     sealed trait Unknown extends DialectType
+   }
+   ```
+
+2. **DbContext[+D <: DialectType]**: 添加协变类型参数
+   - `+D` 使得 `DbContext[MySQL]` 可以赋值给 `DbContext[DialectType]`
+   - 提供类型安全构造器: `forMySQL`, `forPostgreSQL`, `forH2`, `forSQLite`
+   - 向后兼容的构造器: `fromDialect(dialect, ds)` 返回 `DbContext[DialectType]`
+
+3. **所有 Query/Action 类型**: 修改 execute 方法接受 `DbContext[DialectType]`
+   - 保持类型参数通用，不影响宏实现
+   - 所有现有代码继续工作
+
+4. **Transaction.scala**: 添加 `Tag` context bound 支持泛型事务
+   ```scala
+   def runTyped[D <: DialectType : Tag, R, E >: SQLException, A](
+     ds: DataSource, dialect: Dialect
+   )(body: ZIO[DbContext[D] & R, E, A]): ZIO[R, E, A]
+   ```
+
+#### Phase 5: Extension Methods ✅ 已完成
+
+**关键设计决策**: 不为 `InsertAction` 添加类型参数，而是通过 extension method 的 `using` 参数约束。
+
+1. **DialectExtensions.scala**: 定义方言特定的 extension methods
+   ```scala
+   // PostgreSQL/SQLite 专属
+   extension [T <: Product](action: InsertAction[T])
+     inline def onConflict(inline conflictSelector: T => Any)
+       (using DbContext[DialectType.PostgreSQL | DialectType.SQLite]): InsertActionWithConflict[T]
+
+   // MySQL 专属
+   extension [T <: Product](action: InsertAction[T])
+     inline def onDuplicateKeyUpdate(inline updateExpr: T => T)
+       (using DbContext[DialectType.MySQL]): InsertAction[T]
+
+   // H2 专属
+   extension [T <: Product](action: InsertAction[T])
+     inline def onConflict_h2(inline conflictSelector: T => Any)
+       (using DbContext[DialectType.H2]): InsertActionWithConflict[T]
+   ```
+
+2. **package.scala**: 导出 extension methods
+   ```scala
+   export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, onConflict_h2}
+   ```
+
+3. **测试重构**: 所有测试使用类型安全的 `DbContext`
+   ```scala
+   // PostgreSQL 测试
+   given DbContext[DialectType.PostgreSQL] = null.asInstanceOf[DbContext[DialectType.PostgreSQL]]
+
+   // MySQL 测试
+   given DbContext[DialectType.MySQL] = null.asInstanceOf[DbContext[DialectType.MySQL]]
+   ```
+
+### 技术亮点
+
+1. **零运行时开销**: Phantom Types 在运行时被擦除
+2. **避免宏复杂性**: 不修改 `InsertAction` 类型参数，保持宏实现简单
+3. **编译时检查**: 通过 implicit evidence 实现编译时约束
+4. **IDE 友好**: 根据 `DbContext` 类型只显示可用的方法
+5. **向后兼容**: 现有代码无需修改（使用类型擦除的 `DbContext[DialectType]`）
+
+### 实际效果
+
+**MySQL 用户**:
+```scala
+given ctx: DbContext[DialectType.MySQL] = DbContext.forMySQL(ds)
+
+query[User].insert(user)
+  .onDuplicateKeyUpdate(u => u.copy(name = "Updated"))  // ✅ 编译通过
+  .execute
+
+query[User].insert(user)
+  .onConflict(_.email)  // ❌ 编译错误：No given instance of type DbContext[PostgreSQL | SQLite]
+```
+
+**PostgreSQL 用户**:
+```scala
+given ctx: DbContext[DialectType.PostgreSQL] = DbContext.forPostgreSQL(ds)
+
+query[User].insert(user)
+  .onConflict(_.email)  // ✅ 编译通过
+  .doUpdate(...)
+  .execute
+
+query[User].insert(user)
+  .onDuplicateKeyUpdate(...)  // ❌ 编译错误：No given instance of type DbContext[MySQL]
+```
+
+### 测试结果
+
+- **198 个测试全部通过** (包括新增的编译时类型安全测试)
+- 原有的运行时错误检查测试被移除（现在是编译时保证）
+- 无破坏性变更，所有现有代码兼容
+
+### 未来优化 (可选)
+
+1. **Phase 6**: 修改宏实现支持方言类型参数（目前不需要）
+2. **Phase 7**: 为更多 SQL 特性添加方言特定 API（如窗口函数、CTE等）
+
+### 相关文件
+
+- `src/main/scala/sorm/dialect/DialectType.scala`
+- `src/main/scala/sorm/action/DialectExtensions.scala`
+- `src/main/scala/sorm/connection/DbContext.scala`
+- `src/test/scala/sorm/UpsertSpec.scala`
+- `docs/examples/compile-time-safety-example.md`
