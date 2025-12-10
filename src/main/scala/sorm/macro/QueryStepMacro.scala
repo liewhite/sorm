@@ -345,6 +345,34 @@ object QueryStepMacro {
         val innerCond = parseConditionBodyToAST(inner, paramName, schema)
         '{ UnaryOp(UnaryOperator.Not, $innerCond) }
 
+      // String methods: startsWith, endsWith, contains
+      case Apply(Select(fieldAccess, "startsWith"), List(Literal(StringConstant(str)))) =>
+        val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+        val likePattern = str + "%"
+        '{ BinaryOp(
+          ColumnRef(${ Expr(fieldName) }),
+          BinaryOperator.Like,
+          sorm.ast.Literal(${ Expr(likePattern) })
+        ) }
+
+      case Apply(Select(fieldAccess, "endsWith"), List(Literal(StringConstant(str)))) =>
+        val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+        val likePattern = "%" + str
+        '{ BinaryOp(
+          ColumnRef(${ Expr(fieldName) }),
+          BinaryOperator.Like,
+          sorm.ast.Literal(${ Expr(likePattern) })
+        ) }
+
+      case Apply(Select(fieldAccess, "contains"), List(Literal(StringConstant(str)))) =>
+        val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+        val likePattern = "%" + str + "%"
+        '{ BinaryOp(
+          ColumnRef(${ Expr(fieldName) }),
+          BinaryOperator.Like,
+          sorm.ast.Literal(${ Expr(likePattern) })
+        ) }
+
       case _ =>
         report.errorAndAbort(s"Cannot parse condition: ${body.show}")
     }

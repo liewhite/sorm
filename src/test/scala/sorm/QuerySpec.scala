@@ -1271,6 +1271,67 @@ object QuerySpec extends ZIOSpecDefault {
       } yield assertTrue(
         results.length == 2
       )
+    },
+
+    // ========== String Function Tests ==========
+
+    test("filter with startsWith should work") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .filter(_.name.startsWith("Alice"))
+          .execute
+      } yield assertTrue(
+        results.length == 1,
+        results.head.name == "Alice"
+      )
+    },
+
+    test("filter with endsWith should work") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .filter(_.name.endsWith("ob"))
+          .execute
+      } yield assertTrue(
+        results.length == 1,
+        results.head.name == "Bob"
+      )
+    },
+
+    test("filter with contains should work") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .filter(_.name.contains("li"))
+          .execute
+      } yield assertTrue(
+        results.length == 2,  // Matches "Alice" and "Charlie"
+        results.map(_.name).toSet == Set("Alice", "Charlie")
+      )
+    },
+
+    test("filter with contains exact match should work") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .filter(_.name.contains("ice"))
+          .execute
+      } yield assertTrue(
+        results.length == 1,
+        results.head.name == "Alice"
+      )
+    },
+
+    test("string functions should be case sensitive") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .filter(_.name.startsWith("alice"))  // lowercase
+          .execute
+      } yield assertTrue(
+        results.isEmpty  // Should not match "Alice"
+      )
     }
   ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential
 }
