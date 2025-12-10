@@ -306,24 +306,44 @@ object QueryStepMacro {
 
     body match {
       case Apply(Select(left, op), List(right)) if isComparisonOp(op) =>
-        val fieldName = extractFieldFromSelect(left, paramName, schema)
-        val valueExpr = extractValueToLiteral(right)
-
-        op match {
-          case ">" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Gt, $valueExpr) }
-          case ">=" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Ge, $valueExpr) }
-          case "<" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Lt, $valueExpr) }
-          case "<=" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Le, $valueExpr) }
-          case "==" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Eq, $valueExpr) }
-          case "!=" =>
-            '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Ne, $valueExpr) }
+        // Check if left side is a Math function call
+        left match {
+          case Apply(Select(mathObj, funcName), List(fieldAccess))
+            if isMathObject(mathObj.show) && isMathFuncName(funcName) =>
+            // Math function comparison (e.g., Math.abs(u.age) > 10)
+            val fieldName = extractFieldFromSelect(fieldAccess, paramName, schema)
+            val sqlFuncName = getMathFunctionName(funcName)
+            val valueExpr = extractValueToLiteral(right)
+            val funcExpr = '{ FunctionCall(${ Expr(sqlFuncName) }, List(ColumnRef(${ Expr(fieldName) }))) }
+            op match {
+              case ">" => '{ BinaryOp($funcExpr, BinaryOperator.Gt, $valueExpr) }
+              case ">=" => '{ BinaryOp($funcExpr, BinaryOperator.Ge, $valueExpr) }
+              case "<" => '{ BinaryOp($funcExpr, BinaryOperator.Lt, $valueExpr) }
+              case "<=" => '{ BinaryOp($funcExpr, BinaryOperator.Le, $valueExpr) }
+              case "==" => '{ BinaryOp($funcExpr, BinaryOperator.Eq, $valueExpr) }
+              case "!=" => '{ BinaryOp($funcExpr, BinaryOperator.Ne, $valueExpr) }
+              case _ => report.errorAndAbort(s"Unsupported operator: $op")
+            }
           case _ =>
-            report.errorAndAbort(s"Unsupported operator: $op")
+            // Regular field comparison (e.g., u.age > 10)
+            val fieldName = extractFieldFromSelect(left, paramName, schema)
+            val valueExpr = extractValueToLiteral(right)
+            op match {
+              case ">" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Gt, $valueExpr) }
+              case ">=" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Ge, $valueExpr) }
+              case "<" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Lt, $valueExpr) }
+              case "<=" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Le, $valueExpr) }
+              case "==" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Eq, $valueExpr) }
+              case "!=" =>
+                '{ BinaryOp(ColumnRef(${ Expr(fieldName) }), BinaryOperator.Ne, $valueExpr) }
+              case _ =>
+                report.errorAndAbort(s"Unsupported operator: $op")
+            }
         }
 
       case Apply(Select(left, "equals"), List(right)) =>
@@ -381,6 +401,27 @@ object QueryStepMacro {
   private def isComparisonOp(op: String): Boolean =
     Set(">", ">=", "<", "<=", "==", "!=").contains(op)
 
+  /** Check if this is a Math object (java.lang.Math or scala.math) */
+  private def isMathObject(objName: String): Boolean = {
+    objName.contains("Math") || objName.endsWith("math.package")
+  }
+
+  /** Check if this is a supported Math function */
+  private def isMathFuncName(funcName: String): Boolean = {
+    Set("abs", "round", "ceil", "floor", "sqrt", "pow").contains(funcName)
+  }
+
+  /** Get SQL function name from Scala Math function */
+  private def getMathFunctionName(scalaFunc: String): String = scalaFunc match {
+    case "abs" => "ABS"
+    case "round" => "ROUND"
+    case "ceil" => "CEIL"
+    case "floor" => "FLOOR"
+    case "sqrt" => "SQRT"
+    case "pow" => "POWER"
+    case other => other.toUpperCase
+  }
+
   private def extractFieldFromSelect(using Quotes)(term: quotes.reflect.Term, paramName: String, schema: TableSchemaInfo): String = {
     import quotes.reflect.*
 
@@ -389,9 +430,30 @@ object QueryStepMacro {
         schema.columns.find(_.scalaName == fieldName)
           .map(_.dbName)
           .getOrElse(toSnakeCase(fieldName))
+      // Handle explicit type conversions like .toDouble, .toInt, etc.
+      case Apply(Select(Select(Ident(name), fieldName), conversionMethod), Nil)
+        if name == paramName && isTypeConversion(conversionMethod) =>
+        schema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+      // Handle implicit conversions like int2double(u.age), int2float(u.age)
+      case Apply(Select(_, conversionMethod), List(Select(Ident(name), fieldName)))
+        if name == paramName && isImplicitConversion(conversionMethod) =>
+        schema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
       case _ =>
         report.errorAndAbort(s"Cannot extract field from: ${term.show}")
     }
+  }
+
+  private def isTypeConversion(method: String): Boolean = {
+    Set("toDouble", "toInt", "toLong", "toFloat", "toByte", "toShort").contains(method)
+  }
+
+  private def isImplicitConversion(method: String): Boolean = {
+    Set("int2double", "int2float", "int2long", "long2double", "long2float",
+        "float2double", "double2int", "double2float").contains(method)
   }
 
   private def extractValueToLiteral(using Quotes)(term: quotes.reflect.Term): Expr[ValueExpr] = {

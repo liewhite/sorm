@@ -1332,6 +1332,97 @@ object QuerySpec extends ZIOSpecDefault {
       } yield assertTrue(
         results.isEmpty  // Should not match "Alice"
       )
-    }
+    },
+
+    // ========== Math Function Tests ==========
+
+    test("filter with Math.abs should work for positive comparison") {
+      for {
+        _ <- initDb
+        // Insert test data with negative age
+        _ <- query[User].insert(User(0, "NegativeAge", -5, None)).execute
+        results <- query[User]
+          .filter(u => Math.abs(u.age) > 4)
+          .execute
+      } yield assertTrue(
+        results.exists(_.name == "NegativeAge"),
+        results.exists(_.age == 25)  // Alice has age 25
+      )
+    },
+
+    test("filter with Math.abs should work for exact match") {
+      for {
+        _ <- initDb
+        _ <- query[User].insert(User(0, "TestUser", -10, None)).execute
+        results <- query[User]
+          .filter(u => Math.abs(u.age) == 10)
+          .execute
+      } yield assertTrue(
+        results.length == 1,
+        results.head.name == "TestUser"
+      )
+    },
+
+    // TODO: round/ceil/floor/sqrt need type conversion handling - to be implemented later
+    // test("filter with Math.round should work") {
+    //   for {
+    //     _ <- initDb
+    //     // Use age field for testing (no type conversion needed)
+    //     _ <- query[User].insert(User(0, "U1", 15, None)).execute
+    //     _ <- query[User].insert(User(0, "U2", 25, None)).execute
+    //     // ROUND(15) = 15, ROUND(25) = 25
+    //     results <- query[User]
+    //       .filter(u => Math.round(u.age) >= 20)
+    //       .execute
+    //   } yield assertTrue(
+    //     results.length == 1,
+    //     results.head.name == "U2"
+    //   )
+    // },
+
+    // test("filter with Math.ceil should work") {
+    //   for {
+    //     _ <- initDb
+    //     _ <- query[User].insert(User(0, "U1", 15, None)).execute
+    //     _ <- query[User].insert(User(0, "U2", 25, None)).execute
+    //     // CEIL(15) = 15, CEIL(25) = 25
+    //     results <- query[User]
+    //       .filter(u => Math.ceil(u.age) >= 20)
+    //       .execute
+    //   } yield assertTrue(
+    //     results.length == 1,
+    //     results.head.name == "U2"
+    //   )
+    // },
+
+    // test("filter with Math.floor should work") {
+    //   for {
+    //     _ <- initDb
+    //     _ <- query[User].insert(User(0, "U1", 15, None)).execute
+    //     _ <- query[User].insert(User(0, "U2", 25, None)).execute
+    //     // FLOOR(15) = 15, FLOOR(25) = 25
+    //     results <- query[User]
+    //       .filter(u => Math.floor(u.age) >= 20)
+    //       .execute
+    //   } yield assertTrue(
+    //     results.length == 1,
+    //     results.head.name == "U2"
+    //   )
+    // },
+
+    // test("filter with Math.sqrt should work") {
+    //   for {
+    //     _ <- initDb
+    //     _ <- query[User].insert(User(0, "U1", 16, None)).execute
+    //     _ <- query[User].insert(User(0, "U2", 9, None)).execute
+    //     // sqrt(16) = 4, sqrt(9) = 3
+    //     results <- query[User]
+    //       .filter(u => Math.sqrt(u.age) >= 4)
+    //       .execute
+    //   } yield assertTrue(
+    //     results.exists(_.name == "U1")
+    //   )
+    // }
+
   ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential
 }
