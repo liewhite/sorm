@@ -5,6 +5,7 @@ import sorm.ast.*
 import sorm.query.*
 import sorm.codec.Decoder
 import sorm.dsl.SortNulls
+import sorm.dialect.DialectType
 
 /** Macro implementations for Query Step types
   *
@@ -544,10 +545,10 @@ object QueryStepMacro {
   import sorm.codec.Encoder
 
   /** Implement insert on TableQuery */
-  def insertTableImpl[T <: Product: Type](
+  def insertTableImpl[T <: Product: Type, D <: DialectType : Type](
     queryExpr: Expr[TableQuery[T]],
     valueExpr: Expr[T]
-  )(using Quotes): Expr[InsertAction[T]] = {
+  )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -582,15 +583,15 @@ object QueryStepMacro {
         columns = ${ Expr.ofList(columnNames.map(Expr(_))) },
         values = List(${ Expr.ofList(fieldValueExprs) })
       )
-      InsertAction[T](stmt)
+      InsertAction[T, D](stmt)
     }
   }
 
   /** Implement insertAll on TableQuery */
-  def insertAllTableImpl[T <: Product: Type](
+  def insertAllTableImpl[T <: Product: Type, D <: DialectType : Type](
     queryExpr: Expr[TableQuery[T]],
     valuesExpr: Expr[Iterable[T]]
-  )(using Quotes): Expr[InsertAction[T]] = {
+  )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -623,7 +624,7 @@ object QueryStepMacro {
 
       val valuesList = values.toList
       if (valuesList.isEmpty) {
-        InsertAction.noOp[T](${ Expr(tableName) })
+        InsertAction.noOp[T, D](${ Expr(tableName) })
       } else {
         val rowValues: List[List[ValueExpr]] = valuesList.map { v =>
           extractors.map(ext => sorm.ast.Literal(ext(v)))
@@ -633,7 +634,7 @@ object QueryStepMacro {
           columns = colNames,
           values = rowValues
         )
-        InsertAction[T](stmt)
+        InsertAction[T, D](stmt)
       }
     }
   }
@@ -692,8 +693,8 @@ object QueryStepMacro {
   }
 
   /** Implement returningGenerated on InsertAction */
-  def returningImpl[T <: Product: Type, R: Type](
-    actionExpr: Expr[InsertAction[T]],
+  def returningImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type, R: Type](
+    actionExpr: Expr[InsertAction[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[InsertReturning[R]] = {
     import quotes.reflect.*
@@ -1171,10 +1172,10 @@ object QueryStepMacro {
   import sorm.action.{InsertActionWithConflict}
 
   /** Implement onConflict for UPSERT */
-  def onConflictImpl[T <: Product: Type](
-    actionExpr: Expr[InsertAction[T]],
+  def onConflictImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+    actionExpr: Expr[InsertAction[T, D]],
     conflictSelector: Expr[T => Any]
-  )(using Quotes): Expr[InsertActionWithConflict[T]] = {
+  )(using Quotes): Expr[InsertActionWithConflict[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -1183,15 +1184,15 @@ object QueryStepMacro {
     '{
       val a = $actionExpr
       val stmt = a.getStmt
-      InsertActionWithConflict[T](stmt, ${ Expr(conflictColumns) })
+      InsertActionWithConflict[T, D](stmt, ${ Expr(conflictColumns) })
     }
   }
 
   /** Implement doUpdate for UPSERT */
-  def doUpdateImpl[T <: Product: Type](
-    actionExpr: Expr[InsertActionWithConflict[T]],
+  def doUpdateImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+    actionExpr: Expr[InsertActionWithConflict[T, D]],
     updateExpr: Expr[T => T]
-  )(using Quotes): Expr[InsertAction[T]] = {
+  )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -1212,14 +1213,14 @@ object QueryStepMacro {
           }) })
         ))
       )
-      InsertAction[T](newStmt)
+      InsertAction[T, D](newStmt)
     }
   }
 
   /** Implement doNothing for UPSERT */
-  def doNothingImpl[T <: Product: Type](
-    actionExpr: Expr[InsertActionWithConflict[T]]
-  )(using Quotes): Expr[InsertAction[T]] = {
+  def doNothingImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+    actionExpr: Expr[InsertActionWithConflict[T, D]]
+  )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
 
     '{
@@ -1232,15 +1233,15 @@ object QueryStepMacro {
           action = ConflictAction.DoNothing
         ))
       )
-      InsertAction[T](newStmt)
+      InsertAction[T, D](newStmt)
     }
   }
 
   /** Implement onDuplicateKeyUpdate for MySQL UPSERT */
-  def onDuplicateKeyUpdateImpl[T <: Product: Type](
-    actionExpr: Expr[InsertAction[T]],
+  def onDuplicateKeyUpdateImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+    actionExpr: Expr[InsertAction[T, D]],
     updateExpr: Expr[T => T]
-  )(using Quotes): Expr[InsertAction[T]] = {
+  )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -1259,7 +1260,7 @@ object QueryStepMacro {
           }) }
         ))
       )
-      InsertAction[T](newStmt)
+      InsertAction[T, D](newStmt)
     }
   }
 

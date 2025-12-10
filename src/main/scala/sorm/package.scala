@@ -10,11 +10,11 @@ package object sorm {
 
   // DSL
   val SortNulls = dsl.SortNulls
-  type Query = dsl.Query
+  // Note: Query[D] is not aliased due to type parameter
   val Query = dsl.Query
 
   // Dialect-specific extension methods
-  export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, onConflict_h2}
+  export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate}
 
   // Query types
   type TableQuery[T <: Product] = query.TableQuery[T]
@@ -31,7 +31,7 @@ package object sorm {
   type JoinBuilder[L <: Product, R <: Product] = query.JoinBuilder[L, R]
 
   // Action types
-  type InsertAction[T <: Product] = action.InsertAction[T]
+  // Note: InsertAction[T, D] is not aliased due to two type parameters
   type UpdateAction[T] = action.UpdateAction[T]
   type DeleteAction[T] = action.DeleteAction[T]
   type InsertReturning[T] = action.InsertReturning[T]

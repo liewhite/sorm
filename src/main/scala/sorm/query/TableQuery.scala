@@ -138,12 +138,12 @@ final class TableQuery[T <: Product](
   // ========== Write Operations ==========
 
   /** Insert single record */
-  inline def insert(inline value: T): InsertAction[T] =
-    ${ QueryStepMacro.insertTableImpl[T]('{ this }, 'value) }
+  inline def insert[D <: sorm.dialect.DialectType](inline value: T)(using sorm.connection.DbContext[D]): InsertAction[T, D] =
+    ${ QueryStepMacro.insertTableImpl[T, D]('{ this }, 'value) }
 
   /** Insert multiple records */
-  inline def insertAll(inline values: Iterable[T]): InsertAction[T] =
-    ${ QueryStepMacro.insertAllTableImpl[T]('{ this }, 'values) }
+  inline def insertAll[D <: sorm.dialect.DialectType](inline values: Iterable[T])(using sorm.connection.DbContext[D]): InsertAction[T, D] =
+    ${ QueryStepMacro.insertAllTableImpl[T, D]('{ this }, 'values) }
 
   /** Update all records (dangerous!) */
   inline def update(inline f: T => T): UpdateAction[T] =

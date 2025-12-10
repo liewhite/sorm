@@ -13,8 +13,9 @@ import java.sql.SQLException
 /** InsertAction - represents an INSERT operation
   *
   * Stores InsertStmt AST instead of jOOQ builder.
+  * Type parameter D tracks dialect type for compile-time method availability.
   */
-final class InsertAction[T <: Product](
+final class InsertAction[T <: Product, D <: DialectType](
   private[sorm] val _stmt: InsertStmt,
   private[sorm] val isNoOp: Boolean = false
 ) {
@@ -33,13 +34,13 @@ final class InsertAction[T <: Product](
     else dialect.renderInsert(_stmt).inlinedSQL
 
   /** Execute insert and return affected row count */
-  def execute: ZIO[DbContext[DialectType], SQLException, Long] =
+  def execute: ZIO[DbContext[D], SQLException, Long] =
     if isNoOp then ZIO.succeed(0L)
     else QueryExecutor.executeInsert(_stmt)
 
   /** Return generated key field */
   inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
-    ${ QueryStepMacro.returningImpl[T, R]('{ this }, 'f) }
+    ${ QueryStepMacro.returningImpl[T, D, R]('{ this }, 'f) }
 
   /** Get returning columns */
   def getReturningColumns: Option[List[String]] = _stmt.returning
@@ -51,29 +52,30 @@ final class InsertAction[T <: Product](
 }
 
 object InsertAction {
-  def apply[T <: Product](stmt: InsertStmt): InsertAction[T] =
-    new InsertAction[T](stmt)
+  def apply[T <: Product, D <: DialectType](stmt: InsertStmt): InsertAction[T, D] =
+    new InsertAction[T, D](stmt)
 
-  def noOp[T <: Product](tableName: String): InsertAction[T] =
-    new InsertAction[T](InsertStmt(tableName, Nil, Nil), isNoOp = true)
+  def noOp[T <: Product, D <: DialectType](tableName: String): InsertAction[T, D] =
+    new InsertAction[T, D](InsertStmt(tableName, Nil, Nil), isNoOp = true)
 }
 
 /** InsertActionWithConflict - represents an INSERT with ON CONFLICT clause
   *
   * This is an intermediate state before DO UPDATE/DO NOTHING is specified.
+  * Type parameter D tracks dialect type for compile-time method availability.
   */
-final class InsertActionWithConflict[T <: Product](
+final class InsertActionWithConflict[T <: Product, D <: DialectType](
   private[sorm] val _stmt: InsertStmt,
   private[sorm] val _conflictColumns: List[String]
 ) {
 
   /** Specify update assignments for DO UPDATE SET */
-  inline def doUpdate(inline updateExpr: T => T): InsertAction[T] =
-    ${ QueryStepMacro.doUpdateImpl[T]('{ this }, 'updateExpr) }
+  inline def doUpdate(inline updateExpr: T => T): InsertAction[T, D] =
+    ${ QueryStepMacro.doUpdateImpl[T, D]('{ this }, 'updateExpr) }
 
   /** Do nothing on conflict (ignore the insert) */
-  inline def doNothing: InsertAction[T] =
-    ${ QueryStepMacro.doNothingImpl[T]('{ this }) }
+  inline def doNothing: InsertAction[T, D] =
+    ${ QueryStepMacro.doNothingImpl[T, D]('{ this }) }
 
   // ========== Internal Accessors ==========
 
@@ -82,6 +84,6 @@ final class InsertActionWithConflict[T <: Product](
 }
 
 object InsertActionWithConflict {
-  def apply[T <: Product](stmt: InsertStmt, conflictColumns: List[String]): InsertActionWithConflict[T] =
-    new InsertActionWithConflict[T](stmt, conflictColumns)
+  def apply[T <: Product, D <: DialectType](stmt: InsertStmt, conflictColumns: List[String]): InsertActionWithConflict[T, D] =
+    new InsertActionWithConflict[T, D](stmt, conflictColumns)
 }

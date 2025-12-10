@@ -10,10 +10,13 @@ import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
 
-/** Query Builder - carries dialect configuration, serves as query entry point */
-class Query(val dialect: Dialect) {
+/** Query Builder - carries dialect configuration, serves as query entry point
+  *
+  * @tparam D Dialect type parameter for compile-time type safety
+  */
+class Query[D <: DialectType](val dialect: Dialect) {
 
-  /** Query entry point - expands to TableQuery[T] at compile time */
+  /** Query entry point - expands to TableQuery[T, D] at compile time */
   inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T] }
 
   /** Raw SQL query with type-safe result decoding
@@ -95,8 +98,8 @@ class Query(val dialect: Dialect) {
 
 object Query {
 
-  def apply(dialect: Dialect): Query = new Query(dialect)
+  def apply[D <: DialectType](dialect: Dialect): Query[D] = new Query[D](dialect)
 
   // Predefined common dialects
-  val h2: Query = Query(H2Dialect)
+  val h2: Query[DialectType.H2] = Query[DialectType.H2](H2Dialect)
 }
