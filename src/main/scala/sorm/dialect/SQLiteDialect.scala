@@ -1,0 +1,271 @@
+package sorm.dialect
+
+import sorm.ast.*
+
+/** SQLite 数据库方言实现 */
+object SQLiteDialect extends Dialect {
+
+  val name: String = "SQLite"
+
+  val supportedFeatures: Set[Feature] = Set(
+    Feature.Returning,            // RETURNING clause supported (SQLite 3.35.0+)
+    Feature.LimitOffset,          // LIMIT/OFFSET supported
+    Feature.AutoIncrement,        // AUTOINCREMENT supported
+    Feature.OnConflictDoUpdate,   // ON CONFLICT ... DO UPDATE
+    Feature.OnConflictDoNothing   // ON CONFLICT ... DO NOTHING
+    // Note: SQLite does not support NULLS FIRST/LAST
+  )
+
+  override def quoteIdentifier(name: String): String = s""""$name""""
+
+  // ========== SELECT ==========
+
+  override def renderSelect(stmt: SelectStmt): RenderedSQL = {
+    val sb = new StringBuilder
+    val params = collection.mutable.ListBuffer[Any]()
+
+    // SELECT [DISTINCT]
+    sb.append("SELECT ")
+    if stmt.distinct then sb.append("DISTINCT ")
+
+    // columns
+    val columnsRendered = stmt.columns.map(renderSelectColumn)
+    sb.append(columnsRendered.map(_.sql).mkString(", "))
+    params ++= columnsRendered.flatMap(_.params)
+
+    // FROM
+    sb.append(" FROM ")
+    val fromRendered = renderFrom(stmt.from)
+    sb.append(fromRendered.sql)
+    params ++= fromRendered.params
+
+    // WHERE
+    stmt.where.foreach { w =>
+      sb.append(" WHERE ")
+      val ws = renderExpr(w)
+      sb.append(ws.sql)
+      params ++= ws.params
+    }
+
+    // GROUP BY
+    if stmt.groupBy.nonEmpty then
+      sb.append(" GROUP BY ")
+      sb.append(stmt.groupBy.map(c => quoteIdentifier(c.name)).mkString(", "))
+
+    // HAVING
+    stmt.having.foreach { h =>
+      sb.append(" HAVING ")
+      val hs = renderExpr(h)
+      sb.append(hs.sql)
+      params ++= hs.params
+    }
+
+    // ORDER BY (without NULLS FIRST/LAST)
+    if stmt.orderBy.nonEmpty then
+      sb.append(" ORDER BY ")
+      val orderRendered = stmt.orderBy.map { orderBy =>
+        if orderBy.nullsHandling != NullsHandling.Default then
+          throw new UnsupportedOperationException("SQLite does not support NULLS FIRST/LAST")
+        val es = renderExpr(orderBy.expr)
+        val dir = orderBy.direction match {
+          case SortDirection.Asc  => "ASC"
+          case SortDirection.Desc => "DESC"
+        }
+        RenderedSQL(s"${es.sql} $dir", es.params)
+      }
+      sb.append(orderRendered.map(_.sql).mkString(", "))
+      params ++= orderRendered.flatMap(_.params)
+
+    // LIMIT / OFFSET
+    stmt.limit.foreach(n => sb.append(s" LIMIT $n"))
+    stmt.offset.foreach(n => sb.append(s" OFFSET $n"))
+
+    RenderedSQL(sb.toString, params.toList)
+  }
+
+  // ========== INSERT ==========
+
+  override def renderInsert(stmt: InsertStmt): RenderedSQL = {
+    val sb = new StringBuilder
+    val params = collection.mutable.ListBuffer[Any]()
+
+    sb.append("INSERT INTO ")
+    sb.append(quoteIdentifier(stmt.table))
+
+    // columns
+    if stmt.columns.nonEmpty then
+      sb.append(" (")
+      sb.append(stmt.columns.map(quoteIdentifier).mkString(", "))
+      sb.append(")")
+
+    // VALUES
+    sb.append(" VALUES ")
+    val valuesStr = stmt.values.map { row =>
+      val rowRendered = row.map(renderExpr)
+      params ++= rowRendered.flatMap(_.params)
+      s"(${rowRendered.map(_.sql).mkString(", ")})"
+    }.mkString(", ")
+    sb.append(valuesStr)
+
+    // ON CONFLICT clause
+    stmt.upsert.foreach {
+      case UpsertClause.OnConflict(conflictColumns, action) =>
+        sb.append(" ON CONFLICT (")
+        sb.append(conflictColumns.map(quoteIdentifier).mkString(", "))
+        sb.append(")")
+
+        action match {
+          case ConflictAction.DoNothing =>
+            sb.append(" DO NOTHING")
+
+          case ConflictAction.DoUpdate(assignments) =>
+            sb.append(" DO UPDATE SET ")
+            val assignmentStrs = assignments.map { case (col, expr) =>
+              val es = renderExpr(expr)
+              params ++= es.params
+              s"${quoteIdentifier(col)} = ${es.sql}"
+            }
+            sb.append(assignmentStrs.mkString(", "))
+        }
+
+      case UpsertClause.OnDuplicateKeyUpdate(_) =>
+        throw new UnsupportedOperationException(
+          "SQLite does not support ON DUPLICATE KEY UPDATE. Use ON CONFLICT instead."
+        )
+    }
+
+    // RETURNING clause (SQLite 3.35.0+)
+    stmt.returning.foreach { cols =>
+      sb.append(" RETURNING ")
+      sb.append(cols.map(quoteIdentifier).mkString(", "))
+    }
+
+    RenderedSQL(sb.toString, params.toList)
+  }
+
+  // ========== UPDATE ==========
+
+  override def renderUpdate(stmt: UpdateStmt): RenderedSQL = {
+    val sb = new StringBuilder
+    val params = collection.mutable.ListBuffer[Any]()
+
+    sb.append("UPDATE ")
+    sb.append(quoteIdentifier(stmt.table))
+    sb.append(" SET ")
+
+    // assignments
+    val assignmentStrs = stmt.assignments.map { case (col, expr) =>
+      val es = renderExpr(expr)
+      params ++= es.params
+      s"${quoteIdentifier(col)} = ${es.sql}"
+    }
+    sb.append(assignmentStrs.mkString(", "))
+
+    // WHERE
+    stmt.where.foreach { w =>
+      sb.append(" WHERE ")
+      val ws = renderExpr(w)
+      sb.append(ws.sql)
+      params ++= ws.params
+    }
+
+    // RETURNING
+    stmt.returning.foreach { cols =>
+      sb.append(" RETURNING ")
+      sb.append(cols.map(quoteIdentifier).mkString(", "))
+    }
+
+    RenderedSQL(sb.toString, params.toList)
+  }
+
+  // ========== DELETE ==========
+
+  override def renderDelete(stmt: DeleteStmt): RenderedSQL = {
+    val sb = new StringBuilder
+    val params = collection.mutable.ListBuffer[Any]()
+
+    sb.append("DELETE FROM ")
+    sb.append(quoteIdentifier(stmt.table))
+
+    // WHERE
+    stmt.where.foreach { w =>
+      sb.append(" WHERE ")
+      val ws = renderExpr(w)
+      sb.append(ws.sql)
+      params ++= ws.params
+    }
+
+    // RETURNING
+    stmt.returning.foreach { cols =>
+      sb.append(" RETURNING ")
+      sb.append(cols.map(quoteIdentifier).mkString(", "))
+    }
+
+    RenderedSQL(sb.toString, params.toList)
+  }
+
+  // ========== CREATE TABLE ==========
+
+  override def renderCreateTable(stmt: CreateTableStmt): RenderedSQL = {
+    val sb = new StringBuilder
+
+    sb.append("CREATE TABLE ")
+    if stmt.ifNotExists then sb.append("IF NOT EXISTS ")
+    sb.append(quoteIdentifier(stmt.table))
+    sb.append(" (\n")
+
+    // columns
+    val columnDefs = stmt.columns.map { col =>
+      val dataTypeStr = renderDataType(col.dataType)
+      val nullStr = if col.nullable then "" else " NOT NULL"
+      val autoIncStr = if col.autoIncrement then " AUTOINCREMENT" else ""
+      val defaultStr = col.defaultValue.map { d =>
+        val ds = renderExpr(d)
+        s" DEFAULT ${ds.sql}"
+      }.getOrElse("")
+      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
+    }
+    sb.append(columnDefs.mkString(",\n"))
+
+    // primary key
+    stmt.primaryKey.foreach { pk =>
+      sb.append(",\n  PRIMARY KEY (")
+      sb.append(pk.map(quoteIdentifier).mkString(", "))
+      sb.append(")")
+    }
+
+    sb.append("\n)")
+
+    RenderedSQL.sql(sb.toString)
+  }
+
+  // ========== 数据类型 ==========
+
+  override protected def renderDataType(dt: DataType): String = dt match {
+    case DataType.Integer                  => "INTEGER"
+    case DataType.BigInt                   => "INTEGER"  // SQLite stores all integers as INTEGER
+    case DataType.SmallInt                 => "INTEGER"
+    case DataType.Decimal(precision, scale) => "REAL"    // SQLite doesn't have DECIMAL
+    case DataType.Real                     => "REAL"
+    case DataType.DoublePrecision          => "REAL"
+    case DataType.Boolean                  => "INTEGER"  // SQLite uses 0/1 for boolean
+    case DataType.Varchar(length)          => "TEXT"
+    case DataType.Text                     => "TEXT"
+    case DataType.Date                     => "TEXT"     // SQLite stores dates as TEXT or INTEGER
+    case DataType.Time                     => "TEXT"
+    case DataType.Timestamp                => "TEXT"
+    case DataType.TimestampWithTimezone    => "TEXT"
+    case DataType.Uuid                     => "TEXT"
+    case DataType.Bytea                    => "BLOB"
+    case DataType.Json                     => "TEXT"     // SQLite stores JSON as TEXT
+    case DataType.Jsonb                    => "TEXT"
+  }
+
+  // ========== SQLite 特定：ILIKE 不支持 ==========
+
+  override protected def renderBinaryOperator(op: BinaryOperator): String = op match {
+    case BinaryOperator.ILike =>
+      throw new UnsupportedOperationException("SQLite does not support ILIKE. Use LOWER() with LIKE instead.")
+    case other => super.renderBinaryOperator(other)
+  }
+}

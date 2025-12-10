@@ -91,11 +91,40 @@ case class InsertStmt(
   table: String,
   columns: List[String],
   values: List[List[ValueExpr]],
-  returning: Option[List[String]] = None
+  returning: Option[List[String]] = None,
+  upsert: Option[UpsertClause] = None
 ) extends Statement {
-  override def requiredFeatures: Set[Feature] =
-    if returning.isDefined then Set(Feature.Returning) else Set.empty
+  override def requiredFeatures: Set[Feature] = {
+    var features = Set.empty[Feature]
+    if returning.isDefined then features += Feature.Returning
+
+    upsert.foreach {
+      case UpsertClause.OnConflict(_, ConflictAction.DoNothing) =>
+        features += Feature.OnConflictDoNothing
+      case UpsertClause.OnConflict(_, ConflictAction.DoUpdate(_)) =>
+        features += Feature.OnConflictDoUpdate
+      case UpsertClause.OnDuplicateKeyUpdate(_) =>
+        features += Feature.OnDuplicateKeyUpdate
+    }
+    features
+  }
 }
+
+/** UPSERT 子句 (不同数据库有不同语法) */
+enum UpsertClause:
+  /** PostgreSQL/SQLite: INSERT ... ON CONFLICT (columns) DO UPDATE/NOTHING */
+  case OnConflict(conflictColumns: List[String], action: ConflictAction)
+
+  /** MySQL: INSERT ... ON DUPLICATE KEY UPDATE */
+  case OnDuplicateKeyUpdate(assignments: List[(String, ValueExpr)])
+
+/** ON CONFLICT 的操作 */
+enum ConflictAction:
+  /** DO NOTHING: 冲突时忽略插入 */
+  case DoNothing
+
+  /** DO UPDATE SET ...: 冲突时更新 */
+  case DoUpdate(assignments: List[(String, ValueExpr)])
 
 // ========== UPDATE ==========
 

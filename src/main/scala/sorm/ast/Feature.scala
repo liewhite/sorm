@@ -27,11 +27,19 @@ enum Feature:
   /** AUTO_INCREMENT (MySQL/H2) */
   case AutoIncrement
 
+  // ========== UPSERT 相关特性 ==========
+
+  /** INSERT ... ON CONFLICT ... DO UPDATE (PostgreSQL/SQLite) */
+  case OnConflictDoUpdate
+
+  /** INSERT ... ON CONFLICT ... DO NOTHING (PostgreSQL/SQLite) */
+  case OnConflictDoNothing
+
+  /** INSERT ... ON DUPLICATE KEY UPDATE (MySQL) */
+  case OnDuplicateKeyUpdate
+
   // ========== 以下功能暂未实现，移除标识 ==========
   // TODO: 实现后重新添加
-
-  // /** INSERT ... ON CONFLICT (PostgreSQL) / ON DUPLICATE KEY (MySQL) */
-  // case Upsert
 
   // /** 窗口函数 OVER (PARTITION BY ...) */
   // case WindowFunctions

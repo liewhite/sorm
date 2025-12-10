@@ -1165,4 +1165,148 @@ object QueryStepMacro {
         report.errorAndAbort("Sort expression must be a lambda with 2 parameters")
     }
   }
+
+  // ========== UPSERT (ON CONFLICT) Implementations ==========
+
+  import sorm.action.{InsertActionWithConflict}
+
+  /** Implement onConflict for UPSERT */
+  def onConflictImpl[T <: Product: Type](
+    actionExpr: Expr[InsertAction[T]],
+    conflictSelector: Expr[T => Any]
+  )(using Quotes): Expr[InsertActionWithConflict[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val conflictColumns = parseConflictColumnsFields[T](conflictSelector, schema)
+
+    '{
+      val a = $actionExpr
+      val stmt = a.getStmt
+      InsertActionWithConflict[T](stmt, ${ Expr(conflictColumns) })
+    }
+  }
+
+  /** Implement doUpdate for UPSERT */
+  def doUpdateImpl[T <: Product: Type](
+    actionExpr: Expr[InsertActionWithConflict[T]],
+    updateExpr: Expr[T => T]
+  )(using Quotes): Expr[InsertAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val assignments = parseCopyAssignmentsToAST[T](updateExpr, schema)
+
+    if assignments.isEmpty then
+      report.errorAndAbort("doUpdate requires at least one field assignment in copy()")
+
+    '{
+      val a = $actionExpr
+      val stmt = a.getStmt
+      val conflictColumns = a.getConflictColumns
+      val newStmt = stmt.copy(
+        upsert = Some(UpsertClause.OnConflict(
+          conflictColumns = conflictColumns,
+          action = ConflictAction.DoUpdate(${ Expr.ofList(assignments.map { case (name, valExpr) =>
+            '{ (${ Expr(name) }, $valExpr) }
+          }) })
+        ))
+      )
+      InsertAction[T](newStmt)
+    }
+  }
+
+  /** Implement doNothing for UPSERT */
+  def doNothingImpl[T <: Product: Type](
+    actionExpr: Expr[InsertActionWithConflict[T]]
+  )(using Quotes): Expr[InsertAction[T]] = {
+    import quotes.reflect.*
+
+    '{
+      val a = $actionExpr
+      val stmt = a.getStmt
+      val conflictColumns = a.getConflictColumns
+      val newStmt = stmt.copy(
+        upsert = Some(UpsertClause.OnConflict(
+          conflictColumns = conflictColumns,
+          action = ConflictAction.DoNothing
+        ))
+      )
+      InsertAction[T](newStmt)
+    }
+  }
+
+  /** Implement onDuplicateKeyUpdate for MySQL UPSERT */
+  def onDuplicateKeyUpdateImpl[T <: Product: Type](
+    actionExpr: Expr[InsertAction[T]],
+    updateExpr: Expr[T => T]
+  )(using Quotes): Expr[InsertAction[T]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+    val assignments = parseCopyAssignmentsToAST[T](updateExpr, schema)
+
+    if assignments.isEmpty then
+      report.errorAndAbort("onDuplicateKeyUpdate requires at least one field assignment in copy()")
+
+    '{
+      val a = $actionExpr
+      val stmt = a.getStmt
+      val newStmt = stmt.copy(
+        upsert = Some(UpsertClause.OnDuplicateKeyUpdate(
+          assignments = ${ Expr.ofList(assignments.map { case (name, valExpr) =>
+            '{ (${ Expr(name) }, $valExpr) }
+          }) }
+        ))
+      )
+      InsertAction[T](newStmt)
+    }
+  }
+
+  /** Parse conflict columns from lambda (e.g., u => u.card_id or u => (u.card_id, u.age)) */
+  private def parseConflictColumnsFields[T: Type](
+    expr: Expr[T => Any],
+    schema: TableSchemaInfo
+  )(using Quotes): List[String] = {
+    import quotes.reflect.*
+
+    val unwrapped = unwrap(expr.asTerm)
+    extractLambda(unwrapped) match {
+      case Some((paramName, body)) =>
+        parseConflictColumnsBody(body, paramName, schema)
+      case None =>
+        report.errorAndAbort(s"Cannot parse conflict selector: ${expr.asTerm.show}")
+    }
+  }
+
+  private def parseConflictColumnsBody(using Quotes)(
+    body: quotes.reflect.Term,
+    paramName: String,
+    schema: TableSchemaInfo
+  ): List[String] = {
+    import quotes.reflect.*
+
+    body match {
+      // Single field: u => u.card_id
+      case Select(Ident(name), fieldName) if name == paramName =>
+        val dbName = schema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        List(dbName)
+
+      // Tuple: u => (u.card_id, u.age)
+      case Apply(TypeApply(Select(_, "apply"), _), args) =>
+        args.map {
+          case Select(Ident(name), fieldName) if name == paramName =>
+            schema.columns.find(_.scalaName == fieldName)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(fieldName))
+          case other =>
+            report.errorAndAbort(s"Cannot parse conflict column: ${other.show}")
+        }
+
+      case _ =>
+        report.errorAndAbort(s"Cannot parse conflict columns: ${body.show}")
+    }
+  }
 }

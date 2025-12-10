@@ -1394,6 +1394,54 @@ object QuerySpec extends ZIOSpecDefault {
       )
     },
 
+    // ========== UPSERT (ON CONFLICT) Tests ==========
+
+    test("upsert with single conflict column should generate correct SQL") {
+      for {
+        _ <- initDb
+        action = query[User].insert(User(0, "Alice", 25, Some("alice@example.com")))
+          .onConflict(u => u.id)
+          .doUpdate(u => u.copy(name = "Alice Updated"))
+        sql = action.sql
+      } yield assertTrue(
+        sql.contains("MERGE INTO"),  // H2 uses MERGE
+        sql.contains("KEY (\"USER_ID\")"),
+        sql.contains("UPDATE SET"),
+        sql.contains("\"USER_NAME\"")
+      )
+    },
+
+    test("upsert with multiple conflict columns should generate correct SQL") {
+      for {
+        _ <- initDb
+        action = query[User].insert(User(0, "Bob", 30, Some("bob@example.com")))
+          .onConflict(u => (u.name, u.age))
+          .doUpdate(u => u.copy(email = Some("bob.updated@example.com")))
+        sql = action.sql
+      } yield assertTrue(
+        sql.contains("MERGE INTO"),  // H2 uses MERGE
+        sql.contains("KEY (\"USER_NAME\", \"AGE\")"),
+        sql.contains("UPDATE SET"),
+        sql.contains("\"EMAIL\"")
+      )
+    },
+
+    // Note: H2's MERGE syntax automatically updates ALL columns with VALUES
+    // The doUpdate assignments are primarily for PostgreSQL/SQLite semantics
+    test("upsert SQL generation should be consistent") {
+      for {
+        _ <- initDb
+        action = query[User].insert(User(0, "TestUser", 30, Some("test@test.com")))
+          .onConflict(u => u.name)
+          .doUpdate(u => u.copy(age = 35))
+        sql = action.sql
+      } yield assertTrue(
+        sql.contains("MERGE INTO"),
+        sql.contains("KEY"),
+        sql.contains("VALUES")
+      )
+    },
+
     // TODO: round/ceil/floor/sqrt need type conversion handling - to be implemented later
     // test("filter with Math.round should work") {
     //   for {

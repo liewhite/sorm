@@ -12,7 +12,7 @@ object H2Dialect extends Dialect {
     Feature.NullsFirstLast, // NULLS FIRST/LAST supported
     Feature.LimitOffset,    // LIMIT/OFFSET supported
     Feature.AutoIncrement   // AUTO_INCREMENT supported
-    // Note: CTE, Upsert, WindowFunctions removed - not yet implemented in AST
+    // Note: H2 uses MERGE for upsert, which is a separate DSL (not ON CONFLICT/ON DUPLICATE KEY)
   )
 
   override def quoteIdentifier(name: String): String = s""""$name""""
@@ -79,6 +79,15 @@ object H2Dialect extends Dialect {
     val sb = new StringBuilder
     val params = collection.mutable.ListBuffer[Any]()
 
+    // H2 does not support ON CONFLICT or ON DUPLICATE KEY UPDATE
+    // H2 uses MERGE syntax for upsert, which is a separate DSL
+    // If upsert is present, it should have been caught by canExecute()
+    if stmt.upsert.isDefined then
+      throw new UnsupportedOperationException(
+        "H2 does not support ON CONFLICT/ON DUPLICATE KEY UPDATE. Use MERGE syntax instead (not yet implemented)."
+      )
+
+    // Regular INSERT
     sb.append("INSERT INTO ")
     sb.append(quoteIdentifier(stmt.table))
 
