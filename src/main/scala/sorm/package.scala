@@ -23,6 +23,9 @@ package object sorm {
   type AggregateQuery[T] = query.AggregateQuery[T]
   type GroupedQuery[T <: Product, K] = query.GroupedQuery[T, K]
   type GroupedAggregateQuery[T] = query.GroupedAggregateQuery[T]
+  type RawQuery[T] = query.RawQuery[T]
+  type JoinedQuery[L <: Product, R <: Product] = query.JoinedQuery[L, R]
+  type JoinBuilder[L <: Product, R <: Product] = query.JoinBuilder[L, R]
 
   // Action types
   type InsertAction[T <: Product] = action.InsertAction[T]

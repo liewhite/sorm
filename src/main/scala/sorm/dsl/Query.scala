@@ -1,7 +1,8 @@
 package sorm.dsl
 
 import sorm.dialect.{Dialect, H2Dialect}
-import sorm.query.TableQuery
+import sorm.query.{TableQuery, RawQuery}
+import sorm.codec.Decoder
 import sorm.`macro`.QueryStepMacro
 import sorm.connection.{DbContext, Transaction}
 import sorm.schema.{MigrationResult, SchemaMacro, SchemaOps, TableDef}
@@ -14,6 +15,17 @@ class Query(val dialect: Dialect) {
 
   /** Query entry point - expands to TableQuery[T] at compile time */
   inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T] }
+
+  /** Raw SQL query with type-safe result decoding
+    *
+    * Example:
+    * {{{
+    * query.raw[User]("SELECT * FROM users WHERE age > ?", List(18)).execute
+    * query.raw[(String, Int)]("SELECT name, age FROM users").execute
+    * }}}
+    */
+  def raw[T: Decoder](sql: String, params: List[Any] = Nil): RawQuery[T] =
+    RawQuery[T](sql, params)
 
   /** Run a block within a transaction using this Query's dialect
     *

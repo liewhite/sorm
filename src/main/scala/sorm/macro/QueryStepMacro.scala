@@ -695,4 +695,356 @@ object QueryStepMacro {
         '{ sorm.ast.Literal(${ term.asExpr }) }
     }
   }
+
+  // ========== JOIN Implementation ==========
+
+  /** Implement .on() for JoinBuilder - creates JoinedQuery */
+  def joinOnImpl[L <: Product: Type, R <: Product: Type](
+    builderExpr: Expr[JoinBuilder[L, R]],
+    conditionExpr: Expr[(L, R) => Boolean]
+  )(using Quotes): Expr[JoinedQuery[L, R]] = {
+    import quotes.reflect.*
+
+    val leftSchema = readSchema[L]
+    val rightSchema = readSchema[R]
+
+    // Parse JOIN condition (supports: (l, r) => l.id == r.userId)
+    val conditionAST = parseJoinCondition[L, R](conditionExpr, leftSchema, rightSchema)
+
+    '{
+      val builder = $builderExpr
+      val left = builder.left
+      val right = builder.right
+
+      // Build FROM clause with JOIN
+      val leftTableName = left.getTableName
+      val rightTableName = right.getTableName
+      val leftTable = TableRef(leftTableName)
+      val rightTable = TableRef(rightTableName)
+      val joinClause = JoinClause(leftTable, rightTable, builder.joinType, $conditionAST)
+
+      // Build SELECT columns from both tables with table prefix
+      val leftColumns = left.getColumns.map(c => ExprColumn(ColumnRef(c, Some(leftTableName))))
+      val rightColumns = right.getColumns.map(c => ExprColumn(ColumnRef(c, Some(rightTableName))))
+      val allColumns = leftColumns ++ rightColumns
+
+      val stmt = SelectStmt(
+        columns = allColumns,
+        from = joinClause
+      )
+
+      JoinedQuery[L, R](
+        stmt,
+        left.getDecoder,
+        right.getDecoder,
+        left.getColumns,
+        right.getColumns
+      )
+    }
+  }
+
+  /** Parse JOIN condition: (l, r) => l.field == r.field */
+  private def parseJoinCondition[L: Type, R: Type](
+    conditionExpr: Expr[(L, R) => Boolean],
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  )(using Quotes): Expr[ValueExpr] = {
+    import quotes.reflect.*
+
+    val unwrapped = unwrap(conditionExpr.asTerm)
+    unwrapped match {
+      case Lambda(params, body) if params.length == 2 =>
+        val leftParam = params(0).name
+        val rightParam = params(1).name
+        parseJoinConditionBody(body, leftParam, rightParam, leftSchema, rightSchema)
+      case _ =>
+        report.errorAndAbort(s"JOIN condition must be a lambda with 2 parameters: (l, r) => condition")
+    }
+  }
+
+  /** Parse JOIN condition body */
+  private def parseJoinConditionBody(using Quotes)(
+    body: quotes.reflect.Term,
+    leftParam: String,
+    rightParam: String,
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  ): Expr[ValueExpr] = {
+    import quotes.reflect.*
+
+    body match {
+      // Handle comparison operators: l.field == r.field, o.total > 100, etc.
+      case Apply(Select(left, op), List(right)) if isComparisonOp(op) =>
+        val leftFieldOrValue = parseJoinFieldOrValue(left, leftParam, rightParam, leftSchema, rightSchema)
+        val rightFieldOrValue = parseJoinFieldOrValue(right, leftParam, rightParam, leftSchema, rightSchema)
+
+        op match {
+          case "==" | "===" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Eq, $rightFieldOrValue) }
+          case "!=" | "!==" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Ne, $rightFieldOrValue) }
+          case ">" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Gt, $rightFieldOrValue) }
+          case ">=" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Ge, $rightFieldOrValue) }
+          case "<" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Lt, $rightFieldOrValue) }
+          case "<=" =>
+            '{ BinaryOp($leftFieldOrValue, BinaryOperator.Le, $rightFieldOrValue) }
+          case _ =>
+            report.errorAndAbort(s"Unsupported comparison operator: $op")
+        }
+
+      // Handle logical operators: l.id == r.userId && l.active
+      case Apply(Select(left, op), List(right)) if op == "&&" =>
+        val leftCond = parseJoinConditionBody(left, leftParam, rightParam, leftSchema, rightSchema)
+        val rightCond = parseJoinConditionBody(right, leftParam, rightParam, leftSchema, rightSchema)
+        '{ BinaryOp($leftCond, BinaryOperator.And, $rightCond) }
+
+      case Apply(Select(left, op), List(right)) if op == "||" =>
+        val leftCond = parseJoinConditionBody(left, leftParam, rightParam, leftSchema, rightSchema)
+        val rightCond = parseJoinConditionBody(right, leftParam, rightParam, leftSchema, rightSchema)
+        '{ BinaryOp($leftCond, BinaryOperator.Or, $rightCond) }
+
+      case _ =>
+        report.errorAndAbort(s"Unsupported JOIN condition: ${body.show}")
+    }
+  }
+
+  /** Parse field reference or literal value in JOIN condition */
+  private def parseJoinFieldOrValue(using Quotes)(
+    term: quotes.reflect.Term,
+    leftParam: String,
+    rightParam: String,
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  ): Expr[ValueExpr] = {
+    import quotes.reflect.*
+
+    term match {
+      // Field reference from left table
+      case Select(Ident(paramName), fieldName) if paramName == leftParam =>
+        val dbName = leftSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        val tableName = leftSchema.tableName
+        '{ ColumnRef(${ Expr(dbName) }, Some(${ Expr(tableName) })) }
+
+      // Field reference from right table
+      case Select(Ident(paramName), fieldName) if paramName == rightParam =>
+        val dbName = rightSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        val tableName = rightSchema.tableName
+        '{ ColumnRef(${ Expr(dbName) }, Some(${ Expr(tableName) })) }
+
+      // Literal value
+      case _ =>
+        extractValueToLiteral(term)
+    }
+  }
+
+  /** Parse field reference in JOIN condition (l.id or r.userId) */
+  private def parseJoinField(using Quotes)(
+    term: quotes.reflect.Term,
+    leftParam: String,
+    rightParam: String,
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo,
+    isLeft: Boolean
+  ): Expr[ValueExpr] = {
+    import quotes.reflect.*
+
+    term match {
+      case Select(Ident(paramName), fieldName) if paramName == leftParam =>
+        val dbName = leftSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        val tableName = leftSchema.tableName
+        '{ ColumnRef(${ Expr(dbName) }, Some(${ Expr(tableName) })) }
+
+      case Select(Ident(paramName), fieldName) if paramName == rightParam =>
+        val dbName = rightSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        val tableName = rightSchema.tableName
+        '{ ColumnRef(${ Expr(dbName) }, Some(${ Expr(tableName) })) }
+
+      case _ =>
+        report.errorAndAbort(s"Expected field reference (l.field or r.field), got: ${term.show}")
+    }
+  }
+
+  /** Implement filter on JoinedQuery */
+  def filterJoinedImpl[L <: Product: Type, R <: Product: Type](
+    queryExpr: Expr[JoinedQuery[L, R]],
+    predicateExpr: Expr[(L, R) => Boolean]
+  )(using Quotes): Expr[JoinedQuery[L, R]] = {
+    import quotes.reflect.*
+
+    val leftSchema = readSchema[L]
+    val rightSchema = readSchema[R]
+    val conditionAST = parseJoinCondition[L, R](predicateExpr, leftSchema, rightSchema)
+
+    '{
+      val q = $queryExpr
+      val currentStmt = q.getStmt
+      val updatedStmt = currentStmt.where match {
+        case Some(existing) => currentStmt.copy(where = Some(BinaryOp(existing, BinaryOperator.And, $conditionAST)))
+        case None => currentStmt.copy(where = Some($conditionAST))
+      }
+      JoinedQuery[L, R](updatedStmt, q.leftDecoder, q.rightDecoder, q.getLeftColumns, q.getRightColumns)
+    }
+  }
+
+  /** Implement map on JoinedQuery */
+  def mapJoinedImpl[L <: Product: Type, R <: Product: Type, T: Type](
+    queryExpr: Expr[JoinedQuery[L, R]],
+    projectionExpr: Expr[(L, R) => T]
+  )(using Quotes): Expr[MappedQuery[T]] = {
+    import quotes.reflect.*
+
+    val leftSchema = readSchema[L]
+    val rightSchema = readSchema[R]
+    val decoder = Expr.summon[Decoder[T]].getOrElse {
+      report.errorAndAbort(s"No Decoder found for type ${Type.show[T]}")
+    }
+
+    // Parse projection to get field names from both tables
+    val fieldNames = parseJoinProjectionFields[L, R, T](projectionExpr, leftSchema, rightSchema)
+    val fieldNamesExpr = Expr(fieldNames)
+
+    '{
+      val q = $queryExpr
+      val stmt = q.getStmt
+      // Create MappedQuery with specific columns
+      val newStmt = stmt.copy(columns = $fieldNamesExpr.map(c => ExprColumn(ColumnRef(c))))
+      MappedQuery.fromStmt[T](
+        newStmt,
+        $decoder
+      )
+    }
+  }
+
+  /** Parse projection fields from JOIN (l, r) => (l.name, r.total) */
+  private def parseJoinProjectionFields[L: Type, R: Type, T: Type](
+    projectionExpr: Expr[(L, R) => T],
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  )(using Quotes): List[String] = {
+    import quotes.reflect.*
+
+    val unwrapped = unwrap(projectionExpr.asTerm)
+    unwrapped match {
+      case Lambda(params, body) if params.length == 2 =>
+        val leftParam = params(0).name
+        val rightParam = params(1).name
+        parseJoinProjectionBody(body, leftParam, rightParam, leftSchema, rightSchema)
+      case _ =>
+        report.errorAndAbort("Projection must be a lambda with 2 parameters")
+    }
+  }
+
+  /** Parse projection body */
+  private def parseJoinProjectionBody(using Quotes)(
+    body: quotes.reflect.Term,
+    leftParam: String,
+    rightParam: String,
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  ): List[String] = {
+    import quotes.reflect.*
+
+    body match {
+      // Single field: l.name or r.total
+      case Select(Ident(paramName), fieldName) if paramName == leftParam =>
+        val dbName = leftSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        List(dbName)
+
+      case Select(Ident(paramName), fieldName) if paramName == rightParam =>
+        val dbName = rightSchema.columns.find(_.scalaName == fieldName)
+          .map(_.dbName)
+          .getOrElse(toSnakeCase(fieldName))
+        List(dbName)
+
+      // Tuple: (l.name, r.total)
+      case Apply(TypeApply(Select(Ident("Tuple2"), "apply"), _), args) =>
+        args.flatMap { arg =>
+          parseJoinProjectionBody(arg, leftParam, rightParam, leftSchema, rightSchema)
+        }
+
+      case Apply(tupleApply, args) if tupleApply.symbol.fullName.contains("Tuple") =>
+        args.flatMap { arg =>
+          parseJoinProjectionBody(arg, leftParam, rightParam, leftSchema, rightSchema)
+        }
+
+      case _ =>
+        report.errorAndAbort(s"Unsupported projection: ${body.show}")
+    }
+  }
+
+  /** Implement sortBy on JoinedQuery */
+  def sortByJoinedImpl[L <: Product: Type, R <: Product: Type, T: Type](
+    queryExpr: Expr[JoinedQuery[L, R]],
+    sortExpr: Expr[(L, R) => T],
+    descending: Expr[Boolean],
+    nullsHandling: Expr[SortNulls]
+  )(using Quotes): Expr[SortedQuery[(L, R)]] = {
+    import quotes.reflect.*
+
+    val leftSchema = readSchema[L]
+    val rightSchema = readSchema[R]
+
+    // Parse sort field
+    val fieldName = parseJoinSortField[L, R, T](sortExpr, leftSchema, rightSchema)
+
+    '{
+      val q = $queryExpr
+      val stmt = q.getStmt
+      val orderBy = OrderByClause(
+        ColumnRef(${ Expr(fieldName) }),
+        if $descending then SortDirection.Desc else SortDirection.Asc,
+        $nullsHandling match {
+          case SortNulls.NullsFirst => NullsHandling.NullsFirst
+          case SortNulls.NullsLast => NullsHandling.NullsLast
+          case SortNulls.Default => NullsHandling.Default
+        }
+      )
+      SortedQuery[(L, R)](stmt.copy(orderBy = stmt.orderBy :+ orderBy), q.decoder)
+    }
+  }
+
+  /** Parse sort field from JOIN */
+  private def parseJoinSortField[L: Type, R: Type, T: Type](
+    sortExpr: Expr[(L, R) => T],
+    leftSchema: TableSchemaInfo,
+    rightSchema: TableSchemaInfo
+  )(using Quotes): String = {
+    import quotes.reflect.*
+
+    val unwrapped = unwrap(sortExpr.asTerm)
+    unwrapped match {
+      case Lambda(params, body) if params.length == 2 =>
+        val leftParam = params(0).name
+        val rightParam = params(1).name
+        body match {
+          case Select(Ident(paramName), fieldName) if paramName == leftParam =>
+            leftSchema.columns.find(_.scalaName == fieldName)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(fieldName))
+
+          case Select(Ident(paramName), fieldName) if paramName == rightParam =>
+            rightSchema.columns.find(_.scalaName == fieldName)
+              .map(_.dbName)
+              .getOrElse(toSnakeCase(fieldName))
+
+          case _ =>
+            report.errorAndAbort(s"Expected field reference for sorting, got: ${body.show}")
+        }
+      case _ =>
+        report.errorAndAbort("Sort expression must be a lambda with 2 parameters")
+    }
+  }
 }

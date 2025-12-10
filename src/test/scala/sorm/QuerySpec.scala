@@ -45,6 +45,15 @@ case class Article(
   @column("CREATED_AT") createdAt: java.time.LocalDateTime
 ) derives Decoder
 
+// Test entity for JOIN tests
+@table("ORDERS")
+case class Order(
+  @pk @autoIncrement @column("ORDER_ID") id: Long,
+  @column("USER_ID") userId: Long,
+  @column("TOTAL") total: BigDecimal,
+  @column("STATUS") status: String
+) derives Decoder
+
 object QuerySpec extends ZIOSpecDefault {
 
   // Create Query Builder (also provides migration methods)
@@ -67,6 +76,7 @@ object QuerySpec extends ZIOSpecDefault {
         val conn = ds.getConnection()
         try {
           val stmt = conn.createStatement()
+          stmt.execute("DROP TABLE IF EXISTS ORDERS")
           stmt.execute("DROP TABLE IF EXISTS USERS")
           stmt.execute("DROP TABLE IF EXISTS PRODUCTS")
           stmt.close()
@@ -78,6 +88,7 @@ object QuerySpec extends ZIOSpecDefault {
     // Create tables using generated DDL (bypass migrate due to bug)
     _ <- query.executeDDL(List(query.createTableDDL[User]))
     _ <- query.executeDDL(List(query.createTableDDL[Product]))
+    _ <- query.executeDDL(List(query.createTableDDL[Order]))
     // Insert test data
     _ <- ZIO.serviceWithZIO[DataSource] { ds =>
       ZIO.attemptBlocking {
@@ -87,6 +98,10 @@ object QuerySpec extends ZIOSpecDefault {
           stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Alice', 25, 'alice@example.com')")
           stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Bob', 30, NULL)")
           stmt.execute("INSERT INTO USERS (USER_NAME, AGE, EMAIL) VALUES ('Charlie', 17, 'charlie@example.com')")
+          // Insert orders for JOIN tests
+          stmt.execute("INSERT INTO ORDERS (USER_ID, TOTAL, STATUS) VALUES (1, 100.00, 'completed')")
+          stmt.execute("INSERT INTO ORDERS (USER_ID, TOTAL, STATUS) VALUES (1, 200.00, 'pending')")
+          stmt.execute("INSERT INTO ORDERS (USER_ID, TOTAL, STATUS) VALUES (2, 150.00, 'completed')")
           stmt.close()
         } finally {
           conn.close()
@@ -1039,6 +1054,222 @@ object QuerySpec extends ZIOSpecDefault {
           .execute
       } yield assertTrue(
         namesAndAges.length == 4  // All tuples are unique (name differs)
+      )
+    },
+
+    // ========== Raw SQL API Tests ==========
+
+    test("raw SQL should query all records") {
+      for {
+        _ <- initDb
+        users <- query.raw[User]("SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS ORDER BY USER_ID").execute
+      } yield assertTrue(
+        users.length == 3,
+        users.map(_.name).toSet == Set("Alice", "Bob", "Charlie")
+      )
+    },
+
+    test("raw SQL with parameters should filter correctly") {
+      for {
+        _ <- initDb
+        users <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE AGE > ? ORDER BY AGE",
+          List(20)
+        ).execute
+      } yield assertTrue(
+        users.length == 2,
+        users.map(_.name) == List("Alice", "Bob")
+      )
+    },
+
+    test("raw SQL should project to tuple") {
+      for {
+        _ <- initDb
+        pairs <- query.raw[(String, Int)](
+          "SELECT USER_NAME, AGE FROM USERS ORDER BY AGE"
+        ).execute
+      } yield assertTrue(
+        pairs.length == 3,
+        pairs.head == ("Charlie", 17),
+        pairs(1) == ("Alice", 25),
+        pairs(2) == ("Bob", 30)
+      )
+    },
+
+    test("raw SQL should project to single value") {
+      for {
+        _ <- initDb
+        names <- query.raw[String]("SELECT USER_NAME FROM USERS ORDER BY USER_NAME").execute
+      } yield assertTrue(
+        names == List("Alice", "Bob", "Charlie")
+      )
+    },
+
+    test("raw SQL executeSingle should return single record") {
+      for {
+        _ <- initDb
+        user <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
+          List("Alice")
+        ).executeSingle
+      } yield assertTrue(
+        user.name == "Alice",
+        user.age == 25
+      )
+    },
+
+    test("raw SQL executeSingle should fail on multiple results") {
+      for {
+        _ <- initDb
+        result <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS"
+        ).executeSingle.exit
+      } yield assertTrue(
+        result.isFailure
+      )
+    },
+
+    test("raw SQL executeOption should return Some when record exists") {
+      for {
+        _ <- initDb
+        userOpt <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
+          List("Alice")
+        ).executeOption
+      } yield assertTrue(
+        userOpt.isDefined,
+        userOpt.get.name == "Alice"
+      )
+    },
+
+    test("raw SQL executeOption should return None when no record") {
+      for {
+        _ <- initDb
+        userOpt <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
+          List("NonExistent")
+        ).executeOption
+      } yield assertTrue(
+        userOpt.isEmpty
+      )
+    },
+
+    test("raw SQL should handle NULL values correctly") {
+      for {
+        _ <- initDb
+        users <- query.raw[User](
+          "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE EMAIL IS NULL"
+        ).execute
+      } yield assertTrue(
+        users.length == 1,
+        users.head.name == "Bob",
+        users.head.email.isEmpty
+      )
+    },
+
+    test("raw SQL with aggregate should work") {
+      for {
+        _ <- initDb
+        count <- query.raw[Long]("SELECT COUNT(*) FROM USERS").executeSingle
+      } yield assertTrue(
+        count == 3L
+      )
+    },
+
+    // ========== JOIN Tests ==========
+
+    test("JOIN should generate correct SQL") {
+      val joinQuery = query[User]
+        .join(query[Order])
+        .on((u, o) => u.id == o.userId)
+
+      val sql = joinQuery.sql.toLowerCase
+      assertTrue(
+        sql.contains("join"),
+        sql.contains("user_id")
+      )
+    },
+
+    test("INNER JOIN should return matching records") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .join(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .execute
+      } yield assertTrue(
+        results.length == 3,  // Alice has 2 orders, Bob has 1 order
+        results.forall { case (user, order) => user.id == order.userId }
+      )
+    },
+
+    test("JOIN with filter should work") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .join(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .filter((u, o) => o.total > BigDecimal(120))
+          .execute
+      } yield assertTrue(
+        results.length == 2,  // Alice's orders: 200, Bob's order: 150
+        results.forall { case (_, order) => order.total > BigDecimal(120) }
+      )
+    },
+
+    test("JOIN with map should project specific fields") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .join(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .map((u, o) => (u.name, o.total))
+          .execute
+      } yield assertTrue(
+        results.length == 3,
+        results.exists { case (name, _) => name == "Alice" },
+        results.exists { case (name, _) => name == "Bob" }
+      )
+    },
+
+    test("LEFT JOIN should return all left records") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .leftJoin(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .execute
+      } yield assertTrue(
+        results.length >= 3  // All users, some may not have orders
+      )
+    },
+
+    test("JOIN with sortBy should order results") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .join(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .sortBy((u, o) => o.total)
+          .execute
+      } yield {
+        val totals = results.map(_._2.total)
+        assertTrue(
+          totals == totals.sorted
+        )
+      }
+    },
+
+    test("JOIN with take should limit results") {
+      for {
+        _ <- initDb
+        results <- query[User]
+          .join(query[Order])
+          .on((u, o) => u.id == o.userId)
+          .take(2)
+          .execute
+      } yield assertTrue(
+        results.length == 2
       )
     }
   ).provide(dataSourceLayer, query.dbContextLayer) @@ TestAspect.sequential

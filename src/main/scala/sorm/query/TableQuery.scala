@@ -99,6 +99,20 @@ final class TableQuery[T <: Product](
   inline def groupBy[K](inline f: T => K): GroupedQuery[T, K] =
     ${ QueryStepMacro.groupByTableImpl[T, K]('{ this }, 'f) }
 
+  // ========== JOIN Operations ==========
+
+  /** INNER JOIN with another table */
+  def join[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+    new JoinBuilder(this, right, JoinType.Inner)
+
+  /** LEFT JOIN with another table */
+  def leftJoin[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+    new JoinBuilder(this, right, JoinType.Left)
+
+  /** RIGHT JOIN with another table */
+  def rightJoin[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+    new JoinBuilder(this, right, JoinType.Right)
+
   // ========== Aggregate Methods ==========
 
   /** Count records */
