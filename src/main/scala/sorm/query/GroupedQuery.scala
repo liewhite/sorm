@@ -27,12 +27,13 @@ final class GroupedQuery[T <: Product, K](
   private[sorm] val groupFields: List[String],
   private[sorm] val whereCondition: Option[ValueExpr],
   private[sorm] val havingCondition: Option[ValueExpr],
-  private[sorm] val keyDecoder: Decoder[K]
+  private[sorm] val keyDecoder: Decoder[K],
+  val dialect: Dialect
 ) {
 
   /** Add HAVING clause */
   def having(condition: ValueExpr): GroupedQuery[T, K] =
-    new GroupedQuery[T, K](tableName, groupFields, whereCondition, Some(condition), keyDecoder)
+    new GroupedQuery[T, K](tableName, groupFields, whereCondition, Some(condition), keyDecoder, dialect)
 
   /** Grouped COUNT(*) - returns GroupedAggregateQuery[(K, Long)] */
   def count: GroupedAggregateQuery[(K, Long)] =
@@ -67,7 +68,8 @@ object GroupedQuery {
     tableName: String,
     groupFields: List[String],
     whereCondition: Option[ValueExpr],
-    keyDecoder: Decoder[K]
+    keyDecoder: Decoder[K],
+    dialect: Dialect
   ): GroupedQuery[T, K] =
-    new GroupedQuery(tableName, groupFields, whereCondition, None, keyDecoder)
+    new GroupedQuery(tableName, groupFields, whereCondition, None, keyDecoder, dialect)
 }

@@ -16,11 +16,14 @@ trait Executable[T] {
   /** Get the Decoder */
   def decoder: Decoder[T]
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String = dialect.render(stmt).sql
+  /** Get the dialect - inherited from Query */
+  def dialect: Dialect
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String = dialect.render(stmt).inlinedSQL
+  /** Get SQL string */
+  def sql: String = dialect.render(stmt).sql
+
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String = dialect.render(stmt).inlinedSQL
 
   /** Execute query and return all results */
   def execute: ZIO[DbContext[Dialect], SQLException, List[T]] =

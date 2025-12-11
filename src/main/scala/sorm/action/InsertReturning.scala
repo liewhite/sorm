@@ -14,17 +14,18 @@ import java.sql.SQLException
   */
 final class InsertReturning[R](
   private[sorm] val _stmt: InsertStmt,
-  private[sorm] val _decoder: Decoder[R]
+  private[sorm] val _decoder: Decoder[R],
+  val dialect: Dialect
 ) {
 
   /** Get the underlying InsertStmt AST */
   def stmt: InsertStmt = _stmt
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String = dialect.renderInsert(_stmt).sql
+  /** Get SQL string */
+  def sql: String = dialect.renderInsert(_stmt).sql
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String = dialect.renderInsert(_stmt).inlinedSQL
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String = dialect.renderInsert(_stmt).inlinedSQL
 
   /** Execute insert and return the generated value */
   def execute: ZIO[DbContext[Dialect], SQLException, R] =
@@ -41,6 +42,6 @@ final class InsertReturning[R](
 }
 
 object InsertReturning {
-  def apply[R](stmt: InsertStmt, decoder: Decoder[R]): InsertReturning[R] =
-    new InsertReturning(stmt, decoder)
+  def apply[R](stmt: InsertStmt, decoder: Decoder[R], dialect: Dialect): InsertReturning[R] =
+    new InsertReturning(stmt, decoder, dialect)
 }

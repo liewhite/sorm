@@ -208,7 +208,7 @@ object AggregateMacro {
           stmt.copy(having = Some($conditionExpr))
         }
 
-        '{ new GroupedAggregateQuery[R]($newStmt, $queryExpr._decoder) }
+        '{ new GroupedAggregateQuery[R]($newStmt, $queryExpr._decoder, $queryExpr.dialect) }
 
       case _ =>
         report.errorAndAbort(s"having expects a lambda: (tuple) => condition. Got: ${predicateTerm.show}")

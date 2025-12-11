@@ -12,17 +12,18 @@ import java.sql.SQLException
   * Stores UpdateStmt AST instead of jOOQ builder.
   */
 final class UpdateAction[T](
-  private[sorm] val _stmt: UpdateStmt
+  private[sorm] val _stmt: UpdateStmt,
+  val dialect: Dialect
 ) {
 
   /** Get the underlying UpdateStmt AST */
   def stmt: UpdateStmt = _stmt
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String = dialect.renderUpdate(_stmt).sql
+  /** Get SQL string */
+  def sql: String = dialect.renderUpdate(_stmt).sql
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String = dialect.renderUpdate(_stmt).inlinedSQL
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String = dialect.renderUpdate(_stmt).inlinedSQL
 
   /** Execute update and return affected row count */
   def execute: ZIO[DbContext[Dialect], SQLException, Long] = QueryExecutor.executeUpdate(_stmt)
@@ -33,5 +34,5 @@ final class UpdateAction[T](
 }
 
 object UpdateAction {
-  def apply[T](stmt: UpdateStmt): UpdateAction[T] = new UpdateAction[T](stmt)
+  def apply[T](stmt: UpdateStmt, dialect: Dialect): UpdateAction[T] = new UpdateAction[T](stmt, dialect)
 }

@@ -12,17 +12,18 @@ import java.sql.SQLException
   * Stores DeleteStmt AST instead of jOOQ builder.
   */
 final class DeleteAction[T](
-  private[sorm] val _stmt: DeleteStmt
+  private[sorm] val _stmt: DeleteStmt,
+  val dialect: Dialect
 ) {
 
   /** Get the underlying DeleteStmt AST */
   def stmt: DeleteStmt = _stmt
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String = dialect.renderDelete(_stmt).sql
+  /** Get SQL string */
+  def sql: String = dialect.renderDelete(_stmt).sql
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String = dialect.renderDelete(_stmt).inlinedSQL
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String = dialect.renderDelete(_stmt).inlinedSQL
 
   /** Execute delete and return affected row count */
   def execute: ZIO[DbContext[Dialect], SQLException, Long] = QueryExecutor.executeDelete(_stmt)
@@ -33,5 +34,5 @@ final class DeleteAction[T](
 }
 
 object DeleteAction {
-  def apply[T](stmt: DeleteStmt): DeleteAction[T] = new DeleteAction[T](stmt)
+  def apply[T](stmt: DeleteStmt, dialect: Dialect): DeleteAction[T] = new DeleteAction[T](stmt, dialect)
 }

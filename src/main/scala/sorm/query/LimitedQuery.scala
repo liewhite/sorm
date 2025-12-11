@@ -22,7 +22,8 @@ import java.sql.SQLException
   */
 final class LimitedQuery[T](
   private[sorm] val _stmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[T]
+  private[sorm] val _decoder: Decoder[T],
+  override val dialect: Dialect
 ) extends Executable[T] {
 
   // ========== Executable Implementation ==========
@@ -36,13 +37,15 @@ final class LimitedQuery[T](
   /** Override limit */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
     _stmt.copy(limit = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Override offset */
   def drop(n: Int): LimitedQuery[T] = new LimitedQuery(
     _stmt.copy(offset = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   // ========== Internal Accessors ==========
@@ -53,6 +56,7 @@ final class LimitedQuery[T](
 object LimitedQuery {
   def apply[T](
     stmt: SelectStmt,
-    decoder: Decoder[T]
-  ): LimitedQuery[T] = new LimitedQuery(stmt, decoder)
+    decoder: Decoder[T],
+    dialect: Dialect
+  ): LimitedQuery[T] = new LimitedQuery(stmt, decoder, dialect)
 }

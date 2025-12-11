@@ -27,6 +27,9 @@ trait Aggregatable[Q] {
   /** 获取 GROUP BY 信息，None 表示非分组聚合 */
   def groupByInfo(q: Q): Option[GroupByInfo]
 
+  /** 获取 dialect */
+  def dialect(q: Q): Dialect
+
   /** 构建聚合结果 */
   def buildResult[R](q: Q, stmt: SelectStmt, decoder: Decoder[R]): AggResult[R]
 }
@@ -47,9 +50,10 @@ object Aggregatable {
     def tableName(q: TableQuery[T, D]): String = q.getTableName
     def whereCondition(q: TableQuery[T, D]): Option[ValueExpr] = None
     def groupByInfo(q: TableQuery[T, D]): Option[GroupByInfo] = None
+    def dialect(q: TableQuery[T, D]): Dialect = q.dialect
 
     def buildResult[R](q: TableQuery[T, D], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
-      AggregateQuery(stmt, decoder)
+      AggregateQuery(stmt, decoder, q.dialect)
   }
 
   /** FilteredQuery 的聚合能力 */
@@ -60,9 +64,10 @@ object Aggregatable {
     def tableName(q: FilteredQuery[T]): String = q.getTableName
     def whereCondition(q: FilteredQuery[T]): Option[ValueExpr] = Some(q.getCondition)
     def groupByInfo(q: FilteredQuery[T]): Option[GroupByInfo] = None
+    def dialect(q: FilteredQuery[T]): Dialect = q.dialect
 
     def buildResult[R](q: FilteredQuery[T], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
-      AggregateQuery(stmt, decoder)
+      AggregateQuery(stmt, decoder, q.dialect)
   }
 
   /** GroupedQuery 的聚合能力 */
@@ -74,6 +79,7 @@ object Aggregatable {
     def whereCondition(q: GroupedQuery[T, K]): Option[ValueExpr] = q.getWhereCondition
     def groupByInfo(q: GroupedQuery[T, K]): Option[GroupByInfo] =
       Some(GroupByInfo(q.getGroupFields, q.getKeyDecoder))
+    def dialect(q: GroupedQuery[T, K]): Dialect = q.dialect
 
     def buildResult[R](q: GroupedQuery[T, K], stmt: SelectStmt, decoder: Decoder[R]): GroupedAggregateQuery[(K, R)] = {
       val keyDecoder = q.getKeyDecoder
@@ -85,7 +91,7 @@ object Aggregatable {
         }
         override def arity: Int = keyDecoder.arity + decoder.arity
       }
-      GroupedAggregateQuery(stmt, tupleDecoder)
+      GroupedAggregateQuery(stmt, tupleDecoder, q.dialect)
     }
   }
 }

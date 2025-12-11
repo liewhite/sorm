@@ -22,7 +22,8 @@ import java.sql.SQLException
   */
 final class SortedQuery[T](
   private[sorm] val _stmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[T]
+  private[sorm] val _decoder: Decoder[T],
+  override val dialect: Dialect
 ) extends Executable[T] {
 
   // ========== Executable Implementation ==========
@@ -36,13 +37,15 @@ final class SortedQuery[T](
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
     _stmt.copy(limit = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[T] = new LimitedQuery(
     _stmt.copy(offset = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   // ========== Internal Accessors ==========
@@ -53,6 +56,7 @@ final class SortedQuery[T](
 object SortedQuery {
   def apply[T](
     stmt: SelectStmt,
-    decoder: Decoder[T]
-  ): SortedQuery[T] = new SortedQuery(stmt, decoder)
+    decoder: Decoder[T],
+    dialect: Dialect
+  ): SortedQuery[T] = new SortedQuery(stmt, decoder, dialect)
 }

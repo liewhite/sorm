@@ -16,19 +16,20 @@ import java.sql.SQLException
   */
 final class InsertAction[T <: Product, D <: Dialect](
   private[sorm] val _stmt: InsertStmt,
+  val dialect: Dialect,
   private[sorm] val isNoOp: Boolean = false
 ) {
 
   /** Get the underlying InsertStmt AST */
   def stmt: InsertStmt = _stmt
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String =
+  /** Get SQL string */
+  def sql: String =
     if isNoOp then "-- no-op (empty batch)"
     else dialect.renderInsert(_stmt).sql
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String =
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String =
     if isNoOp then "-- no-op (empty batch)"
     else dialect.renderInsert(_stmt).inlinedSQL
 
@@ -47,11 +48,11 @@ final class InsertAction[T <: Product, D <: Dialect](
 }
 
 object InsertAction {
-  def apply[T <: Product, D <: Dialect](stmt: InsertStmt): InsertAction[T, D] =
-    new InsertAction[T, D](stmt)
+  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, dialect: Dialect): InsertAction[T, D] =
+    new InsertAction[T, D](stmt, dialect)
 
-  def noOp[T <: Product, D <: Dialect](tableName: String): InsertAction[T, D] =
-    new InsertAction[T, D](InsertStmt(tableName, Nil, Nil), isNoOp = true)
+  def noOp[T <: Product, D <: Dialect](tableName: String, dialect: Dialect): InsertAction[T, D] =
+    new InsertAction[T, D](InsertStmt(tableName, Nil, Nil), dialect, isNoOp = true)
 }
 
 /** InsertActionWithConflict - represents an INSERT with ON CONFLICT clause
@@ -61,7 +62,8 @@ object InsertAction {
   */
 final class InsertActionWithConflict[T <: Product, D <: Dialect](
   private[sorm] val _stmt: InsertStmt,
-  private[sorm] val _conflictColumns: List[String]
+  private[sorm] val _conflictColumns: List[String],
+  val dialect: Dialect
 ) {
 
   /** Specify update assignments for DO UPDATE SET */
@@ -79,6 +81,6 @@ final class InsertActionWithConflict[T <: Product, D <: Dialect](
 }
 
 object InsertActionWithConflict {
-  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, conflictColumns: List[String]): InsertActionWithConflict[T, D] =
-    new InsertActionWithConflict[T, D](stmt, conflictColumns)
+  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, conflictColumns: List[String], dialect: Dialect): InsertActionWithConflict[T, D] =
+    new InsertActionWithConflict[T, D](stmt, conflictColumns, dialect)
 }

@@ -30,7 +30,8 @@ import java.sql.SQLException
 final class TableQuery[T <: Product, D <: Dialect](
   private[sorm] val tableName: String,
   private[sorm] val columns: List[String],
-  private[sorm] val _decoder: Decoder[T]
+  private[sorm] val _decoder: Decoder[T],
+  override val dialect: D
 ) extends Executable[T] {
 
   // ========== Executable Implementation ==========
@@ -83,19 +84,22 @@ final class TableQuery[T <: Product, D <: Dialect](
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
     stmt.copy(limit = Some(n)),
-    _decoder
+    _decoder,
+    dialect: Dialect
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[T] = new LimitedQuery(
     stmt.copy(offset = Some(n)),
-    _decoder
+    _decoder,
+    dialect: Dialect
   )
 
   /** Select distinct rows */
   def distinct: DistinctQuery[T] = new DistinctQuery(
     stmt.copy(distinct = true),
-    _decoder
+    _decoder,
+    dialect: Dialect
   )
 
   /** Group by key */
@@ -158,7 +162,7 @@ final class TableQuery[T <: Product, D <: Dialect](
 
   /** Delete all records (dangerous!) */
   def delete: DeleteAction[T] =
-    DeleteAction[T](DeleteStmt(table = tableName, where = None))
+    DeleteAction[T](DeleteStmt(table = tableName, where = None), dialect)
 
   // ========== Internal Accessors ==========
 
@@ -171,6 +175,7 @@ object TableQuery {
   def apply[T <: Product, D <: Dialect](
     tableName: String,
     columns: List[String],
-    decoder: Decoder[T]
-  ): TableQuery[T, D] = new TableQuery[T, D](tableName, columns, decoder)
+    decoder: Decoder[T],
+    dialect: D
+  ): TableQuery[T, D] = new TableQuery[T, D](tableName, columns, decoder, dialect)
 }

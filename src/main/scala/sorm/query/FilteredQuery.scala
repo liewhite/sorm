@@ -30,7 +30,8 @@ final class FilteredQuery[T <: Product](
   private[sorm] val tableName: String,
   private[sorm] val columns: List[String],
   private[sorm] val condition: ValueExpr,
-  private[sorm] val _decoder: Decoder[T]
+  private[sorm] val _decoder: Decoder[T],
+  override val dialect: Dialect
 ) extends Executable[T] {
 
   // ========== Executable Implementation ==========
@@ -76,19 +77,22 @@ final class FilteredQuery[T <: Product](
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
     stmt.copy(limit = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[T] = new LimitedQuery(
     stmt.copy(offset = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Select distinct rows */
   def distinct: DistinctQuery[T] = new DistinctQuery(
     stmt.copy(distinct = true),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Group by key */
@@ -125,7 +129,7 @@ final class FilteredQuery[T <: Product](
 
   /** Delete filtered records */
   def delete: DeleteAction[T] =
-    DeleteAction[T](DeleteStmt(table = tableName, where = Some(condition)))
+    DeleteAction[T](DeleteStmt(table = tableName, where = Some(condition)), dialect)
 
   // ========== Internal Accessors ==========
 
@@ -140,6 +144,7 @@ object FilteredQuery {
     tableName: String,
     columns: List[String],
     condition: ValueExpr,
-    decoder: Decoder[T]
-  ): FilteredQuery[T] = new FilteredQuery(tableName, columns, condition, decoder)
+    decoder: Decoder[T],
+    dialect: Dialect
+  ): FilteredQuery[T] = new FilteredQuery(tableName, columns, condition, decoder, dialect)
 }

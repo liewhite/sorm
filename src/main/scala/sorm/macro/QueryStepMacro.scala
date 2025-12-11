@@ -18,7 +18,7 @@ object QueryStepMacro {
   // ========== TableQuery Creation ==========
 
   /** Implement query[T] - generates TableQuery[T, D] with AST */
-  def queryImpl[T <: Product: Type, D <: Dialect: Type](using Quotes): Expr[TableQuery[T, D]] = {
+  def queryImpl[T <: Product: Type, D <: Dialect: Type](dialectExpr: Expr[D])(using Quotes): Expr[TableQuery[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -33,7 +33,8 @@ object QueryStepMacro {
       TableQuery[T, D](
         ${ Expr(tableName) },
         ${ Expr.ofList(columnNames.map(Expr(_))) },
-        $decoder
+        $decoder,
+        $dialectExpr
       )
     }
   }
@@ -56,7 +57,8 @@ object QueryStepMacro {
         q.getTableName,
         q.getColumns,
         $conditionExpr,
-        q.getDecoder
+        q.getDecoder,
+        q.dialect
       )
     }
   }
@@ -84,7 +86,8 @@ object QueryStepMacro {
         q.getTableName,
         $fieldNamesExpr,
         None,
-        $decoder
+        $decoder,
+        q.dialect
       )
     }
   }
@@ -110,7 +113,8 @@ object QueryStepMacro {
         q.getTableName,
         $fieldNamesExpr,
         Some(q.getCondition),
-        $decoder
+        $decoder,
+        q.dialect
       )
     }
   }
@@ -142,7 +146,7 @@ object QueryStepMacro {
           case SortNulls.Default => NullsHandling.Default
         }
       )
-      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.decoder)
+      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.decoder, q.dialect)
     }
   }
 
@@ -171,7 +175,7 @@ object QueryStepMacro {
           case SortNulls.Default => NullsHandling.Default
         }
       )
-      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.decoder)
+      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.decoder, q.dialect)
     }
   }
 
@@ -199,7 +203,7 @@ object QueryStepMacro {
           case SortNulls.Default => NullsHandling.Default
         }
       )
-      SortedQuery[R](q.stmt.copy(orderBy = List(orderClause)), q.decoder)
+      SortedQuery[R](q.stmt.copy(orderBy = List(orderClause)), q.decoder, q.dialect)
     }
   }
 
@@ -228,7 +232,7 @@ object QueryStepMacro {
           case SortNulls.Default => NullsHandling.Default
         }
       )
-      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.getDecoder)
+      SortedQuery[T](q.stmt.copy(orderBy = List(orderClause)), q.getDecoder, q.dialect)
     }
   }
 
@@ -253,11 +257,13 @@ object QueryStepMacro {
     }
 
     '{
+      val q = $queryExpr
       GroupedQuery[T, K](
         ${ Expr(schema.tableName) },
         List(${ Expr(fieldName) }),
         None,
-        $keyDecoder
+        $keyDecoder,
+        q.dialect
       )
     }
   }
@@ -282,7 +288,8 @@ object QueryStepMacro {
         q.getTableName,
         List(${ Expr(fieldName) }),
         Some(q.getCondition),
-        $keyDecoder
+        $keyDecoder,
+        q.dialect
       )
     }
   }
@@ -578,12 +585,13 @@ object QueryStepMacro {
     }
 
     '{
+      val q = $queryExpr
       val stmt = InsertStmt(
         table = ${ Expr(tableName) },
         columns = ${ Expr.ofList(columnNames.map(Expr(_))) },
         values = List(${ Expr.ofList(fieldValueExprs) })
       )
-      InsertAction[T, D](stmt)
+      InsertAction[T, D](stmt, q.dialect)
     }
   }
 
@@ -618,13 +626,14 @@ object QueryStepMacro {
     }
 
     '{
+      val q = $queryExpr
       val values = $valuesExpr
       val extractors: List[T => Any] = ${ Expr.ofList(fieldExtractors) }
       val colNames: List[String] = ${ Expr.ofList(columnNames.map(Expr(_))) }
 
       val valuesList = values.toList
       if (valuesList.isEmpty) {
-        InsertAction.noOp[T, D](${ Expr(tableName) })
+        InsertAction.noOp[T, D](${ Expr(tableName) }, q.dialect)
       } else {
         val rowValues: List[List[ValueExpr]] = valuesList.map { v =>
           extractors.map(ext => sorm.ast.Literal(ext(v)))
@@ -634,7 +643,7 @@ object QueryStepMacro {
           columns = colNames,
           values = rowValues
         )
-        InsertAction[T, D](stmt)
+        InsertAction[T, D](stmt, q.dialect)
       }
     }
   }
@@ -654,6 +663,7 @@ object QueryStepMacro {
       report.errorAndAbort("update requires at least one field assignment in copy()")
 
     '{
+      val q = $queryExpr
       val stmt = UpdateStmt(
         table = ${ Expr(tableName) },
         assignments = ${ Expr.ofList(assignments.map { case (name, valExpr) =>
@@ -661,7 +671,7 @@ object QueryStepMacro {
         }) },
         where = None
       )
-      UpdateAction[T](stmt)
+      UpdateAction[T](stmt, q.dialect)
     }
   }
 
@@ -688,7 +698,7 @@ object QueryStepMacro {
         }) },
         where = Some(q.getCondition)
       )
-      UpdateAction[T](stmt)
+      UpdateAction[T](stmt, q.dialect)
     }
   }
 
@@ -710,7 +720,7 @@ object QueryStepMacro {
       val a = $actionExpr
       val originalStmt = a.getStmt
       val newStmt = originalStmt.copy(returning = Some(List(${ Expr(fieldName) })))
-      InsertReturning[R](newStmt, $decoder)
+      InsertReturning[R](newStmt, $decoder, a.dialect)
     }
   }
 
@@ -857,7 +867,8 @@ object QueryStepMacro {
         left.getDecoder,
         right.getDecoder,
         left.getColumns,
-        right.getColumns
+        right.getColumns,
+        left.dialect
       )
     }
   }
@@ -1012,7 +1023,7 @@ object QueryStepMacro {
         case Some(existing) => currentStmt.copy(where = Some(BinaryOp(existing, BinaryOperator.And, $conditionAST)))
         case None => currentStmt.copy(where = Some($conditionAST))
       }
-      JoinedQuery[L, R](updatedStmt, q.leftDecoder, q.rightDecoder, q.getLeftColumns, q.getRightColumns)
+      JoinedQuery[L, R](updatedStmt, q.leftDecoder, q.rightDecoder, q.getLeftColumns, q.getRightColumns, q.dialect)
     }
   }
 
@@ -1040,7 +1051,8 @@ object QueryStepMacro {
       val newStmt = stmt.copy(columns = $fieldNamesExpr.map(c => ExprColumn(ColumnRef(c))))
       MappedQuery.fromStmt[T](
         newStmt,
-        $decoder
+        $decoder,
+        q.dialect
       )
     }
   }
@@ -1131,7 +1143,7 @@ object QueryStepMacro {
           case SortNulls.Default => NullsHandling.Default
         }
       )
-      SortedQuery[(L, R)](stmt.copy(orderBy = stmt.orderBy :+ orderBy), q.decoder)
+      SortedQuery[(L, R)](stmt.copy(orderBy = stmt.orderBy :+ orderBy), q.decoder, q.dialect)
     }
   }
 
@@ -1184,7 +1196,7 @@ object QueryStepMacro {
     '{
       val a = $actionExpr
       val stmt = a.getStmt
-      InsertActionWithConflict[T, D](stmt, ${ Expr(conflictColumns) })
+      InsertActionWithConflict[T, D](stmt, ${ Expr(conflictColumns) }, a.dialect)
     }
   }
 
@@ -1213,7 +1225,7 @@ object QueryStepMacro {
           }) })
         ))
       )
-      InsertAction[T, D](newStmt)
+      InsertAction[T, D](newStmt, a.dialect)
     }
   }
 
@@ -1233,7 +1245,7 @@ object QueryStepMacro {
           action = ConflictAction.DoNothing
         ))
       )
-      InsertAction[T, D](newStmt)
+      InsertAction[T, D](newStmt, a.dialect)
     }
   }
 
@@ -1260,7 +1272,7 @@ object QueryStepMacro {
           }) }
         ))
       )
-      InsertAction[T, D](newStmt)
+      InsertAction[T, D](newStmt, a.dialect)
     }
   }
 

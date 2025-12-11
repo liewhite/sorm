@@ -24,7 +24,8 @@ import java.sql.SQLException
   */
 final class MappedQuery[R](
   private val baseStmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[R]
+  private[sorm] val _decoder: Decoder[R],
+  override val dialect: Dialect
 ) extends Executable[R] {
 
   // ========== Executable Implementation ==========
@@ -54,19 +55,22 @@ final class MappedQuery[R](
   /** Limit number of results */
   def take(n: Int): LimitedQuery[R] = new LimitedQuery(
     baseStmt.copy(limit = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[R] = new LimitedQuery(
     baseStmt.copy(offset = Some(n)),
-    _decoder
+    _decoder,
+    dialect
   )
 
   /** Select distinct rows */
   def distinct: DistinctQuery[R] = new DistinctQuery(
     baseStmt.copy(distinct = true),
-    _decoder
+    _decoder,
+    dialect
   )
 
   // ========== Internal Accessors ==========
@@ -81,19 +85,21 @@ object MappedQuery {
     tableName: String,
     selectedColumns: List[String],
     condition: Option[ValueExpr],
-    decoder: Decoder[R]
+    decoder: Decoder[R],
+    dialect: Dialect
   ): MappedQuery[R] = {
     val stmt = SelectStmt(
       columns = selectedColumns.map(c => ExprColumn(ColumnRef(c))),
       from = TableRef(tableName),
       where = condition
     )
-    new MappedQuery(stmt, decoder)
+    new MappedQuery(stmt, decoder, dialect)
   }
 
-  /** 直接从 SelectStmt 创建 MappedQuery */
+  /** 直接从 SelectStmt 创建 MappedQuery - 用于 JOIN 等场景 */
   def fromStmt[R](
     stmt: SelectStmt,
-    decoder: Decoder[R]
-  ): MappedQuery[R] = new MappedQuery(stmt, decoder)
+    decoder: Decoder[R],
+    dialect: Dialect
+  ): MappedQuery[R] = new MappedQuery(stmt, decoder, dialect)
 }

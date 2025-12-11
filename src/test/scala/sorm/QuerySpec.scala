@@ -17,11 +17,6 @@ import sorm.ast.DataType
 import sorm.dialect.H2Dialect
 import sorm.connection.DbContext
 
-// Provide default dialect for .sql calls
-given sorm.dialect.Dialect = H2Dialect
-
-// Provide DbContext for type-level dialect inference
-given DbContext[H2Dialect.type] = DbContext.forH2(null)
 
 // Test entity with explicit annotations
 @table("USERS")

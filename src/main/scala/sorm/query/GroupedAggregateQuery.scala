@@ -20,17 +20,18 @@ import java.sql.SQLException
   */
 final class GroupedAggregateQuery[R](
   private[sorm] val _stmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[R]
+  private[sorm] val _decoder: Decoder[R],
+  val dialect: Dialect
 ) {
 
   /** Get the underlying SelectStmt AST */
   def stmt: SelectStmt = _stmt
 
-  /** Get SQL string (requires dialect from context) */
-  def sql(using dialect: Dialect): String = dialect.render(_stmt).sql
+  /** Get SQL string */
+  def sql: String = dialect.render(_stmt).sql
 
-  /** Get SQL with inlined parameters (requires dialect from context) */
-  def sqlWithParams(using dialect: Dialect): String = dialect.render(_stmt).inlinedSQL
+  /** Get SQL with inlined parameters */
+  def sqlWithParams: String = dialect.render(_stmt).inlinedSQL
 
   /** Execute and return the list of grouped aggregate values */
   def execute: ZIO[DbContext[Dialect], SQLException, List[R]] =
@@ -54,6 +55,7 @@ final class GroupedAggregateQuery[R](
 object GroupedAggregateQuery {
   def apply[R](
     stmt: SelectStmt,
-    decoder: Decoder[R]
-  ): GroupedAggregateQuery[R] = new GroupedAggregateQuery(stmt, decoder)
+    decoder: Decoder[R],
+    dialect: Dialect
+  ): GroupedAggregateQuery[R] = new GroupedAggregateQuery(stmt, decoder, dialect)
 }

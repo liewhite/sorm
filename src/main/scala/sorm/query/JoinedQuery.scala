@@ -28,7 +28,8 @@ final class JoinedQuery[L <: Product, R <: Product](
   private[sorm] val leftDecoder: Decoder[L],
   private[sorm] val rightDecoder: Decoder[R],
   private[sorm] val leftColumns: List[String],
-  private[sorm] val rightColumns: List[String]
+  private[sorm] val rightColumns: List[String],
+  override val dialect: Dialect
 ) extends Executable[(L, R)] {
 
   // ========== Executable Implementation ==========
@@ -66,19 +67,22 @@ final class JoinedQuery[L <: Product, R <: Product](
   /** Limit number of results */
   def take(n: Int): LimitedQuery[(L, R)] = new LimitedQuery(
     _stmt.copy(limit = Some(n)),
-    decoder
+    decoder,
+    dialect
   )
 
   /** Skip number of results */
   def drop(n: Int): LimitedQuery[(L, R)] = new LimitedQuery(
     _stmt.copy(offset = Some(n)),
-    decoder
+    decoder,
+    dialect
   )
 
   /** Select distinct rows */
   def distinct: DistinctQuery[(L, R)] = new DistinctQuery(
     _stmt.copy(distinct = true),
-    decoder
+    decoder,
+    dialect
   )
 
   // ========== Internal Accessors ==========
@@ -94,6 +98,7 @@ object JoinedQuery {
     leftDecoder: Decoder[L],
     rightDecoder: Decoder[R],
     leftColumns: List[String],
-    rightColumns: List[String]
-  ): JoinedQuery[L, R] = new JoinedQuery(stmt, leftDecoder, rightDecoder, leftColumns, rightColumns)
+    rightColumns: List[String],
+    dialect: Dialect
+  ): JoinedQuery[L, R] = new JoinedQuery(stmt, leftDecoder, rightDecoder, leftColumns, rightColumns, dialect)
 }

@@ -23,7 +23,7 @@ import java.sql.SQLException
 class Query[D <: Dialect](val dialect: D) {
 
   /** Query entry point - expands to TableQuery[T, D] at compile time */
-  inline def apply[T <: Product]: TableQuery[T, D] = ${ QueryStepMacro.queryImpl[T, D] }
+  inline def apply[T <: Product]: TableQuery[T, D] = ${ QueryStepMacro.queryImpl[T, D]('{ dialect }) }
 
   /** Raw SQL query with type-safe result decoding
     *
