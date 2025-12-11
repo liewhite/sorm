@@ -149,21 +149,18 @@ object MigrationSpec extends ZIOSpecDefault {
 
     test("createTableDDL should handle various SQL types correctly") {
       val ddl = query.createTableDDL[VariousTypesEntity]
-      // Check for type mappings
+      // Check for type mappings (简化后的 DataType)
+      // Short/Int → Integer, Date/Time/Timestamp → Timestamptz
       assertTrue(
         ddl.toUpperCase.contains("BIGINT"),
-        ddl.toUpperCase.contains("SMALLINT"),
-        ddl.toUpperCase.contains("INT"),
-        ddl.toUpperCase.contains("FLOAT"),
-        ddl.toUpperCase.contains("DOUBLE"),
+        ddl.toUpperCase.contains("INTEGER") || ddl.toUpperCase.contains("INT"),  // Short/Int → Integer
+        ddl.toUpperCase.contains("DOUBLE"),  // Float/Double → Double
         ddl.toUpperCase.contains("DECIMAL"),
         ddl.toUpperCase.contains("BOOLEAN") || ddl.toUpperCase.contains("TINYINT(1)"),
         ddl.toUpperCase.contains("VARCHAR"),
-        ddl.toUpperCase.contains("DATE"),
-        ddl.toUpperCase.contains("TIME"),
-        ddl.toUpperCase.contains("TIMESTAMP") || ddl.toUpperCase.contains("DATETIME"),
+        ddl.toUpperCase.contains("TIMESTAMP"),  // Date/Time/Timestamp → Timestamptz
         ddl.toUpperCase.contains("UUID") || ddl.toUpperCase.contains("CHAR(36)"),
-        ddl.toUpperCase.contains("BLOB") || ddl.toUpperCase.contains("BYTEA")
+        ddl.toUpperCase.contains("BLOB") || ddl.toUpperCase.contains("BYTEA") || ddl.toUpperCase.contains("BINARY")
       )
     },
 

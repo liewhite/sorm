@@ -16,3 +16,14 @@ case class index(name: String = "", unique: Boolean = false) extends StaticAnnot
 
 /** Auto increment marker annotation */
 case class autoIncrement() extends StaticAnnotation
+
+// ========== 类型精确控制注解 ==========
+
+/** 指定 VARCHAR 长度，覆盖默认的 255 */
+case class varchar(length: Int) extends StaticAnnotation
+
+/** 标记为 TEXT 类型（替代 VARCHAR） */
+case class text() extends StaticAnnotation
+
+/** 指定 DECIMAL 精度，覆盖默认的 (20, 8) */
+case class decimal(precision: Int, scale: Int) extends StaticAnnotation

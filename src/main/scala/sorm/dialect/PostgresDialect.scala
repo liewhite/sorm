@@ -16,6 +16,9 @@ object PostgresDialect extends Dialect {
     Feature.OnConflictDoNothing   // ON CONFLICT ... DO NOTHING
   )
 
+  // PostgreSQL 使用 "public" schema
+  override def schemaPattern: String | Null = "public"
+
   override def quoteIdentifier(name: String): String = s""""$name""""
 
   // ========== SELECT ==========
@@ -236,24 +239,28 @@ object PostgresDialect extends Dialect {
   // ========== 数据类型 ==========
 
   override protected def renderDataType(dt: DataType): String = dt match {
-    case DataType.Integer                  => "INTEGER"
-    case DataType.BigInt                   => "BIGINT"
-    case DataType.SmallInt                 => "SMALLINT"
-    case DataType.TinyInt                  => "SMALLINT"  // PostgreSQL doesn't have TINYINT
+    case DataType.Integer                   => "INTEGER"
+    case DataType.BigInt                    => "BIGINT"
+    case DataType.Double                    => "DOUBLE PRECISION"
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
-    case DataType.Real                     => "REAL"
-    case DataType.DoublePrecision          => "DOUBLE PRECISION"
-    case DataType.Boolean                  => "BOOLEAN"
-    case DataType.Varchar(length)          => s"VARCHAR($length)"
-    case DataType.Text                     => "TEXT"
-    case DataType.Date                     => "DATE"
-    case DataType.Time                     => "TIME"
-    case DataType.Timestamp                => "TIMESTAMP"
-    case DataType.TimestampWithTimezone    => "TIMESTAMP WITH TIME ZONE"
-    case DataType.Uuid                     => "UUID"
-    case DataType.Bytea                    => "BYTEA"
-    case DataType.Json                     => "JSON"
-    case DataType.Jsonb                    => "JSONB"
+    case DataType.Varchar(length)           => s"VARCHAR($length)"
+    case DataType.Text                      => "TEXT"
+    case DataType.Boolean                   => "BOOLEAN"
+    case DataType.Timestamptz               => "TIMESTAMP WITH TIME ZONE"
+    case DataType.Uuid                      => "UUID"
+    case DataType.Bytea                     => "BYTEA"
+  }
+
+  /** 渲染默认值 */
+  def renderDefault(dv: DefaultValue): String = dv match {
+    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
+    case DefaultValue.IntLiteral(i)     => i.toString
+    case DefaultValue.LongLiteral(l)    => l.toString
+    case DefaultValue.DoubleLiteral(d)  => d.toString
+    case DefaultValue.DecimalLiteral(d) => d.toString
+    case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
+    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
+    case DefaultValue.RandomUuid        => "gen_random_uuid()"
   }
 
   // ========== PostgreSQL 特定类型解析 ==========
@@ -265,8 +272,8 @@ object PostgresDialect extends Dialect {
       "SERIAL4" -> DataType.Integer,
       "BIGSERIAL" -> DataType.BigInt,
       "SERIAL8" -> DataType.BigInt,
-      "SMALLSERIAL" -> DataType.SmallInt,
-      "SERIAL2" -> DataType.SmallInt,
+      "SMALLSERIAL" -> DataType.Integer,
+      "SERIAL2" -> DataType.Integer,
       "CHARACTER" -> DataType.Varchar(1),
       "BPCHAR" -> DataType.Varchar(255),  // blank-padded char
       "NAME" -> DataType.Varchar(63),     // PostgreSQL 内部类型
@@ -277,8 +284,7 @@ object PostgresDialect extends Dialect {
       "MACADDR" -> DataType.Varchar(17),
       "INTERVAL" -> DataType.Varchar(255),
       "XML" -> DataType.Text,
-      "TIMESTAMPTZ" -> DataType.TimestampWithTimezone,
-      "TIMETZ" -> DataType.Time
+      "TIMETZ" -> DataType.Timestamptz
     )
 
   override protected def parseParameterizedType(normalized: String): Option[DataType] = {

@@ -242,24 +242,30 @@ object SQLiteDialect extends Dialect {
   // ========== 数据类型 ==========
 
   override protected def renderDataType(dt: DataType): String = dt match {
-    case DataType.Integer                  => "INTEGER"
-    case DataType.BigInt                   => "INTEGER"  // SQLite stores all integers as INTEGER
-    case DataType.SmallInt                 => "INTEGER"
-    case DataType.TinyInt                  => "INTEGER"  // SQLite stores all integers as INTEGER
-    case DataType.Decimal(precision, scale) => "REAL"    // SQLite doesn't have DECIMAL
-    case DataType.Real                     => "REAL"
-    case DataType.DoublePrecision          => "REAL"
-    case DataType.Boolean                  => "INTEGER"  // SQLite uses 0/1 for boolean
-    case DataType.Varchar(length)          => "TEXT"
-    case DataType.Text                     => "TEXT"
-    case DataType.Date                     => "TEXT"     // SQLite stores dates as TEXT or INTEGER
-    case DataType.Time                     => "TEXT"
-    case DataType.Timestamp                => "TEXT"
-    case DataType.TimestampWithTimezone    => "TEXT"
-    case DataType.Uuid                     => "TEXT"
-    case DataType.Bytea                    => "BLOB"
-    case DataType.Json                     => "TEXT"     // SQLite stores JSON as TEXT
-    case DataType.Jsonb                    => "TEXT"
+    case DataType.Integer                   => "INTEGER"
+    case DataType.BigInt                    => "INTEGER"  // SQLite stores all integers as INTEGER
+    case DataType.Double                    => "REAL"
+    case DataType.Decimal(precision, scale) => "REAL"     // SQLite doesn't have DECIMAL
+    case DataType.Varchar(length)           => "TEXT"
+    case DataType.Text                      => "TEXT"
+    case DataType.Boolean                   => "INTEGER"  // SQLite uses 0/1 for boolean
+    case DataType.Timestamptz               => "TEXT"     // SQLite stores dates as TEXT
+    case DataType.Uuid                      => "TEXT"
+    case DataType.Bytea                     => "BLOB"
+  }
+
+  /** 渲染默认值 */
+  def renderDefault(dv: DefaultValue): String = dv match {
+    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
+    case DefaultValue.IntLiteral(i)     => i.toString
+    case DefaultValue.LongLiteral(l)    => l.toString
+    case DefaultValue.DoubleLiteral(d)  => d.toString
+    case DefaultValue.DecimalLiteral(d) => d.toString
+    case DefaultValue.BooleanLiteral(b) => if b then "1" else "0"  // SQLite uses 1/0 for boolean
+    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
+    case DefaultValue.RandomUuid        =>
+      // SQLite 不支持原生 UUID 生成，需要用户提供
+      throw new UnsupportedOperationException("SQLite does not support UUID generation. Provide value from application.")
   }
 
   // ========== SQLite 特定类型解析 ==========
@@ -275,7 +281,7 @@ object SQLiteDialect extends Dialect {
     else if normalized.contains("BLOB") || normalized.isEmpty then
       DataType.Bytea
     else if normalized.contains("REAL") || normalized.contains("FLOA") || normalized.contains("DOUB") then
-      DataType.Real
+      DataType.Double
     else
       // NUMERIC 亲和性，映射为 Decimal
       DataType.Decimal(10, 2)

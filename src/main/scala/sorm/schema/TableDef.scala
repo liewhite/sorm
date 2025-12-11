@@ -1,6 +1,6 @@
 package sorm.schema
 
-import sorm.ast.DataType
+import sorm.ast.{DataType, DefaultValue}
 
 /** Column definition for schema operations */
 case class ColumnDef(
@@ -8,7 +8,7 @@ case class ColumnDef(
   dataType: DataType,
   nullable: Boolean,
   autoIncrement: Boolean = false,
-  defaultValue: Option[String] = None
+  defaultValue: Option[DefaultValue] = None
 )
 
 /** Index definition */

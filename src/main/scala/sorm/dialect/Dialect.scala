@@ -312,10 +312,12 @@ trait Dialect {
     DataType.Decimal(p, s)
   }
 
-  /** 解析 TIMESTAMP 类型，子类可覆盖 */
+  /** 解析 TIMESTAMP 类型，子类可覆盖
+    * 简化后统一映射到 Timestamptz (带时区)
+    */
   protected def parseTimestamp(normalized: String): DataType = {
-    if normalized.contains("WITH TIME ZONE") then DataType.TimestampWithTimezone
-    else DataType.Timestamp
+    // 简化后所有时间戳都映射到 Timestamptz
+    DataType.Timestamptz
   }
 
   /** 解析方言特定的类型，默认抛异常
@@ -347,30 +349,147 @@ trait Dialect {
       case _ => ""
     }
   }
+
+  // ========== Schema 读取 ==========
+
+  /** Schema 模式名 (PostgreSQL: "public", 其他: null)
+    * 子类可覆盖
+    */
+  def schemaPattern: String | Null = null
+
+  /** 从数据库读取表 schema
+    *
+    * 默认实现使用 JDBC DatabaseMetaData
+    * 注意：defaultValue 会设为 None (因为 DB 返回字符串难以解析回 DefaultValue enum)
+    *
+    * @param conn JDBC 连接
+    * @param tableName 表名
+    * @return 表定义，如果表不存在则返回 None
+    */
+  def readTableSchema(conn: java.sql.Connection, tableName: String): Option[sorm.schema.TableDef] = {
+    import sorm.schema.{TableDef, ColumnDef, IndexDef}
+
+    val metaData = conn.getMetaData
+    val catalog = conn.getCatalog
+
+    // 检查表是否存在 - 尝试原始名称和大写名称
+    def tableExists(name: String): Boolean = {
+      val tables = metaData.getTables(catalog, schemaPattern, name, Array("TABLE"))
+      val exists = tables.next()
+      tables.close()
+      exists
+    }
+
+    val actualTableName = if tableExists(tableName) then tableName
+      else if tableExists(tableName.toUpperCase) then tableName.toUpperCase
+      else return None
+
+    // 读取列
+    def readColumns(tblName: String): List[ColumnDef] = {
+      val columnsRs = metaData.getColumns(catalog, schemaPattern, tblName, null)
+      var columns = List.empty[ColumnDef]
+      while (columnsRs.next()) {
+        val colName = columnsRs.getString("COLUMN_NAME")
+        val typeName = columnsRs.getString("TYPE_NAME")
+        val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
+        val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
+        // 默认值设为 None (DB 返回字符串，解析困难)
+        columns = columns :+ ColumnDef(
+          name = colName,
+          dataType = parseDataType(typeName),
+          nullable = nullable,
+          autoIncrement = autoInc,
+          defaultValue = None
+        )
+      }
+      columnsRs.close()
+      columns
+    }
+
+    var columns = readColumns(actualTableName)
+    // 如果没有列，尝试大写表名
+    if columns.isEmpty then
+      columns = readColumns(actualTableName.toUpperCase)
+
+    if columns.isEmpty then return None
+
+    // 读取主键
+    def readPrimaryKey(tblName: String): List[(String, Int)] = {
+      val pkRs = metaData.getPrimaryKeys(catalog, schemaPattern, tblName)
+      var pkColumns = List.empty[(String, Int)]
+      while (pkRs.next()) {
+        val colName = pkRs.getString("COLUMN_NAME")
+        val keySeq = pkRs.getInt("KEY_SEQ")
+        pkColumns = pkColumns :+ (colName, keySeq)
+      }
+      pkRs.close()
+      pkColumns
+    }
+
+    var pkColumns = readPrimaryKey(actualTableName)
+    if pkColumns.isEmpty then
+      pkColumns = readPrimaryKey(actualTableName.toUpperCase)
+
+    val primaryKey = if pkColumns.nonEmpty then
+      Some(pkColumns.sortBy(_._2).map(_._1))
+    else None
+
+    // 读取索引
+    def readIndexes(tblName: String): Map[String, (Boolean, List[(String, Int)])] = {
+      val idxRs = metaData.getIndexInfo(catalog, schemaPattern, tblName, false, false)
+      var indexMap = Map.empty[String, (Boolean, List[(String, Int)])]
+      while (idxRs.next()) {
+        val idxName = Option(idxRs.getString("INDEX_NAME")).getOrElse("")
+        if (idxName.nonEmpty && !idxName.toUpperCase.contains("PRIMARY")) {
+          val unique = !idxRs.getBoolean("NON_UNIQUE")
+          val colName = idxRs.getString("COLUMN_NAME")
+          val ordinal = idxRs.getInt("ORDINAL_POSITION")
+          val existing = indexMap.getOrElse(idxName, (unique, List.empty))
+          indexMap = indexMap + (idxName -> (unique, existing._2 :+ (colName, ordinal)))
+        }
+      }
+      idxRs.close()
+      indexMap
+    }
+
+    var indexMap = readIndexes(actualTableName)
+    if indexMap.isEmpty then
+      indexMap = readIndexes(actualTableName.toUpperCase)
+
+    val indexes = indexMap.map { case (name, (unique, cols)) =>
+      IndexDef(name, cols.sortBy(_._2).map(_._1), unique)
+    }.toList
+
+    Some(TableDef(actualTableName, columns, primaryKey, indexes))
+  }
 }
 
 /** Dialect 伴生对象，包含通用类型映射和辅助方法 */
 object Dialect {
-  /** 通用的简单类型映射表 (不带参数的类型) */
+  /** 通用的简单类型映射表 (不带参数的类型)
+    *
+    * 简化后的 DataType 只有 9 种：
+    * Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Timestamptz, Uuid, Bytea
+    */
   val commonSimpleTypeMap: Map[String, DataType] = Map(
-    // Integer types
-    "TINYINT" -> DataType.TinyInt,
-    "INT1" -> DataType.TinyInt,
-    "SMALLINT" -> DataType.SmallInt,
-    "INT2" -> DataType.SmallInt,
+    // Integer types → Integer 或 BigInt
+    "TINYINT" -> DataType.Integer,
+    "INT1" -> DataType.Integer,
+    "SMALLINT" -> DataType.Integer,
+    "INT2" -> DataType.Integer,
     "INT" -> DataType.Integer,
     "INTEGER" -> DataType.Integer,
     "INT4" -> DataType.Integer,
     "BIGINT" -> DataType.BigInt,
     "INT8" -> DataType.BigInt,
 
-    // Floating point
-    "FLOAT" -> DataType.Real,
-    "REAL" -> DataType.Real,
-    "FLOAT4" -> DataType.Real,
-    "DOUBLE" -> DataType.DoublePrecision,
-    "DOUBLE PRECISION" -> DataType.DoublePrecision,
-    "FLOAT8" -> DataType.DoublePrecision,
+    // Floating point → Double
+    "FLOAT" -> DataType.Double,
+    "REAL" -> DataType.Double,
+    "FLOAT4" -> DataType.Double,
+    "DOUBLE" -> DataType.Double,
+    "DOUBLE PRECISION" -> DataType.Double,
+    "FLOAT8" -> DataType.Double,
 
     // Boolean
     "BOOLEAN" -> DataType.Boolean,
@@ -381,9 +500,9 @@ object Dialect {
     "TEXT" -> DataType.Text,
     "CLOB" -> DataType.Text,
 
-    // Date/Time
-    "DATE" -> DataType.Date,
-    "TIME" -> DataType.Time,
+    // Timestamp with timezone
+    "TIMESTAMPTZ" -> DataType.Timestamptz,
+    "TIMESTAMP WITH TIME ZONE" -> DataType.Timestamptz,
 
     // UUID
     "UUID" -> DataType.Uuid,
@@ -391,11 +510,7 @@ object Dialect {
     // Binary
     "BLOB" -> DataType.Bytea,
     "BYTEA" -> DataType.Bytea,
-    "BINARY" -> DataType.Bytea,
-
-    // JSON
-    "JSON" -> DataType.Json,
-    "JSONB" -> DataType.Jsonb
+    "BINARY" -> DataType.Bytea
   )
 
   /** 提取类型参数中的长度，如 VARCHAR(255) -> 255 */

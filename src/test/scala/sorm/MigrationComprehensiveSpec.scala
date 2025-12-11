@@ -241,10 +241,10 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
               upperDdl.contains("INTEGER") || upperDdl.contains("REAL")
             )
           case _ =>
+            // 简化后 Short → Integer (INT/INTEGER), Float/Double → Double
             assertTrue(
-              upperDdl.contains("INT"),
-              upperDdl.contains("BIGINT") || upperDdl.contains("INTEGER"),
-              upperDdl.contains("SMALLINT") || upperDdl.contains("INTEGER"),
+              upperDdl.contains("INT"),  // Integer type (INT in MySQL, INTEGER in others)
+              upperDdl.contains("BIGINT"),
               upperDdl.contains("DECIMAL") || upperDdl.contains("NUMERIC") || upperDdl.contains("REAL")
             )
         }

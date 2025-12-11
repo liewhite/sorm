@@ -2,6 +2,7 @@ package sorm.schema
 
 import scala.quoted.*
 import sorm.dialect.Dialect
+import sorm.ast.{DataType, DefaultValue}
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
@@ -84,6 +85,10 @@ object SchemaMacro {
     val constructorParams = sym.primaryConstructor.paramSymss.flatten
     val caseFields = sym.caseFields
 
+    // 获取 case class 的伴生对象中的默认值方法
+    val companionMethods = sym.companionModule.methodMembers
+    val defaultMethods = companionMethods.filter(_.name.startsWith("$lessinit$greater$default$"))
+
     constructorParams.zipWithIndex.map { case (param, idx) =>
       val colName = param.annotations.collectFirst {
         case Apply(Select(New(tpt), _), List(Literal(StringConstant(name))))
@@ -113,7 +118,14 @@ object SchemaMacro {
           (false, other)
       }
 
-      val dataTypeExpr = scalaTypeToDataType(innerType)
+      // 提取注解
+      val annotations = param.annotations
+
+      // 根据注解和类型确定 DataType
+      val dataTypeExpr = scalaTypeToDataType(innerType, annotations)
+
+      // 提取默认值
+      val defaultValueExpr = extractDefaultValue(sym, idx, innerType)
 
       '{
         ColumnDef(
@@ -121,7 +133,7 @@ object SchemaMacro {
           $dataTypeExpr,
           ${ Expr(isOption) },
           ${ Expr(isAutoInc) },
-          None
+          $defaultValueExpr
         )
       }
     }
@@ -179,31 +191,165 @@ object SchemaMacro {
     }
   }
 
-  private def scalaTypeToDataType(using Quotes)(tpe: quotes.reflect.TypeRepr): Expr[sorm.ast.DataType] = {
+  /** 根据 Scala 类型和注解确定 DataType
+    *
+    * 优先级：
+    * 1. 注解优先: @varchar(100), @text, @decimal(10,2)
+    * 2. 默认映射: Int -> Integer, Long -> BigInt, etc.
+    */
+  private def scalaTypeToDataType(using Quotes)(
+    tpe: quotes.reflect.TypeRepr,
+    annotations: List[quotes.reflect.Term]
+  ): Expr[sorm.ast.DataType] = {
     import quotes.reflect.*
-    import sorm.ast.DataType
 
+    // 1. 检查注解
+    val annotatedType = extractDataTypeFromAnnotations(annotations)
+    if annotatedType.isDefined then return annotatedType.get
+
+    // 2. 默认类型映射
     if tpe =:= TypeRepr.of[Int] then '{ DataType.Integer }
     else if tpe =:= TypeRepr.of[Long] then '{ DataType.BigInt }
-    else if tpe =:= TypeRepr.of[Short] then '{ DataType.SmallInt }
-    else if tpe =:= TypeRepr.of[Byte] then '{ DataType.TinyInt }
-    else if tpe =:= TypeRepr.of[Float] then '{ DataType.Real }
-    else if tpe =:= TypeRepr.of[Double] then '{ DataType.DoublePrecision }
+    else if tpe =:= TypeRepr.of[Short] then '{ DataType.Integer }  // 简化：Short -> Integer
+    else if tpe =:= TypeRepr.of[Byte] then '{ DataType.Integer }   // 简化：Byte -> Integer
+    else if tpe =:= TypeRepr.of[Float] then '{ DataType.Double }   // 简化：Float -> Double
+    else if tpe =:= TypeRepr.of[Double] then '{ DataType.Double }
     else if tpe =:= TypeRepr.of[Boolean] then '{ DataType.Boolean }
-    else if tpe =:= TypeRepr.of[String] then '{ DataType.Varchar(255) }
-    else if tpe =:= TypeRepr.of[BigDecimal] then '{ DataType.Decimal(20, 8) }
-    else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ DataType.Decimal(20, 8) }
+    else if tpe =:= TypeRepr.of[String] then '{ DataType.Varchar(DataType.DefaultVarcharLength) }
+    else if tpe =:= TypeRepr.of[BigDecimal] then '{ DataType.Decimal(DataType.DefaultDecimalPrecision, DataType.DefaultDecimalScale) }
+    else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ DataType.Decimal(DataType.DefaultDecimalPrecision, DataType.DefaultDecimalScale) }
     else if tpe =:= TypeRepr.of[BigInt] then '{ DataType.Decimal(38, 0) }
     else if tpe =:= TypeRepr.of[java.math.BigInteger] then '{ DataType.Decimal(38, 0) }
-    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Date }
-    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Time }
-    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamp }
-    else if tpe =:= TypeRepr.of[java.time.Instant] then '{ DataType.TimestampWithTimezone }
-    else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ DataType.TimestampWithTimezone }
-    else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ DataType.TimestampWithTimezone }
+    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Timestamptz }     // 简化：统一到 Timestamptz
+    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Timestamptz }     // 简化：统一到 Timestamptz
+    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamptz } // 简化：统一到 Timestamptz
+    else if tpe =:= TypeRepr.of[java.time.Instant] then '{ DataType.Timestamptz }
+    else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ DataType.Timestamptz }
+    else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.util.UUID] then '{ DataType.Uuid }
     else if tpe =:= TypeRepr.of[Array[Byte]] then '{ DataType.Bytea }
-    else '{ DataType.Varchar(255) }  // Default fallback
+    else '{ DataType.Text }  // 未知类型默认为 Text
+  }
+
+  /** 从注解提取 DataType */
+  private def extractDataTypeFromAnnotations(using Quotes)(
+    annotations: List[quotes.reflect.Term]
+  ): Option[Expr[DataType]] = {
+    import quotes.reflect.*
+
+    annotations.collectFirst {
+      // @varchar(100)
+      case Apply(Select(New(tpt), _), List(Literal(IntConstant(length))))
+        if tpt.tpe =:= TypeRepr.of[varchar] =>
+          '{ DataType.Varchar(${ Expr(length) }) }
+
+      // @text
+      case ann if ann.tpe =:= TypeRepr.of[text] =>
+        '{ DataType.Text }
+
+      // @decimal(20, 8)
+      case Apply(Select(New(tpt), _), List(Literal(IntConstant(p)), Literal(IntConstant(s))))
+        if tpt.tpe =:= TypeRepr.of[decimal] =>
+          '{ DataType.Decimal(${ Expr(p) }, ${ Expr(s) }) }
+    }
+  }
+
+  /** 提取默认值
+    *
+    * 识别的模式：
+    * - 字面量: "text", 123, true
+    * - Instant.now() -> CurrentTimestamp
+    * - UUID.randomUUID() -> RandomUuid
+    * - 其他复杂表达式 -> None
+    */
+  private def extractDefaultValue(using Quotes)(
+    classSym: quotes.reflect.Symbol,
+    paramIdx: Int,
+    paramType: quotes.reflect.TypeRepr
+  ): Expr[Option[DefaultValue]] = {
+    import quotes.reflect.*
+
+    // 查找默认值方法
+    val defaultMethodName = s"$$lessinit$$greater$$default$$${paramIdx + 1}"
+    val companionModule = classSym.companionModule
+
+    val defaultMethod = companionModule.methodMember(defaultMethodName).headOption
+
+    defaultMethod match {
+      case None => '{ None }
+      case Some(method) =>
+        // 获取默认值的 AST
+        val methodTree = method.tree
+        methodTree match {
+          case DefDef(_, _, _, Some(rhs)) =>
+            analyzeDefaultExpr(rhs, paramType)
+          case _ =>
+            '{ None }
+        }
+    }
+  }
+
+  /** 分析默认值表达式 */
+  private def analyzeDefaultExpr(using Quotes)(
+    expr: quotes.reflect.Term,
+    paramType: quotes.reflect.TypeRepr
+  ): Expr[Option[DefaultValue]] = {
+    import quotes.reflect.*
+
+    expr match {
+      // 字面量
+      case Literal(StringConstant(s)) =>
+        '{ Some(DefaultValue.StringLiteral(${ Expr(s) })) }
+
+      case Literal(IntConstant(i)) =>
+        '{ Some(DefaultValue.IntLiteral(${ Expr(i) })) }
+
+      case Literal(LongConstant(l)) =>
+        '{ Some(DefaultValue.LongLiteral(${ Expr(l) })) }
+
+      case Literal(DoubleConstant(d)) =>
+        '{ Some(DefaultValue.DoubleLiteral(${ Expr(d) })) }
+
+      case Literal(FloatConstant(f)) =>
+        '{ Some(DefaultValue.DoubleLiteral(${ Expr(f.toDouble) })) }
+
+      case Literal(BooleanConstant(b)) =>
+        '{ Some(DefaultValue.BooleanLiteral(${ Expr(b) })) }
+
+      // Instant.now() 或 OffsetDateTime.now() 或 ZonedDateTime.now() 或 LocalDateTime.now()
+      case Apply(Select(qualifier, "now"), Nil) =>
+        val qualType = qualifier.tpe.widen
+        if qualType.typeSymbol.fullName.contains("Instant") ||
+           qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
+           qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
+           qualType.typeSymbol.fullName.contains("LocalDateTime") then
+          '{ Some(DefaultValue.CurrentTimestamp) }
+        else
+          '{ None }
+
+      // Instant.now 无括号版本
+      case Select(qualifier, "now") =>
+        val qualType = qualifier.tpe.widen
+        if qualType.typeSymbol.fullName.contains("Instant") ||
+           qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
+           qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
+           qualType.typeSymbol.fullName.contains("LocalDateTime") then
+          '{ Some(DefaultValue.CurrentTimestamp) }
+        else
+          '{ None }
+
+      // UUID.randomUUID()
+      case Apply(Select(qualifier, "randomUUID"), Nil) =>
+        val qualType = qualifier.tpe.widen
+        if qualType.typeSymbol.fullName.contains("UUID") then
+          '{ Some(DefaultValue.RandomUuid) }
+        else
+          '{ None }
+
+      // 其他复杂表达式
+      case _ =>
+        '{ None }
+    }
   }
 
   private def toSnakeCase(name: String): String =

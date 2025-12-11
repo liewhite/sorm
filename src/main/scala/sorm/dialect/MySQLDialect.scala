@@ -218,24 +218,28 @@ object MySQLDialect extends Dialect {
   // ========== 数据类型 ==========
 
   override protected def renderDataType(dt: DataType): String = dt match {
-    case DataType.Integer                  => "INT"
-    case DataType.BigInt                   => "BIGINT"
-    case DataType.SmallInt                 => "SMALLINT"
-    case DataType.TinyInt                  => "TINYINT"
+    case DataType.Integer                   => "INT"
+    case DataType.BigInt                    => "BIGINT"
+    case DataType.Double                    => "DOUBLE"
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
-    case DataType.Real                     => "FLOAT"
-    case DataType.DoublePrecision          => "DOUBLE"
-    case DataType.Boolean                  => "BOOLEAN"
-    case DataType.Varchar(length)          => s"VARCHAR($length)"
-    case DataType.Text                     => "TEXT"
-    case DataType.Date                     => "DATE"
-    case DataType.Time                     => "TIME"
-    case DataType.Timestamp                => "TIMESTAMP"
-    case DataType.TimestampWithTimezone    => "TIMESTAMP"  // MySQL doesn't have separate type
-    case DataType.Uuid                     => "CHAR(36)"   // MySQL stores UUID as CHAR
-    case DataType.Bytea                    => "BLOB"
-    case DataType.Json                     => "JSON"
-    case DataType.Jsonb                    => "JSON"       // MySQL doesn't have JSONB
+    case DataType.Varchar(length)           => s"VARCHAR($length)"
+    case DataType.Text                      => "TEXT"
+    case DataType.Boolean                   => "BOOLEAN"
+    case DataType.Timestamptz               => "TIMESTAMP"  // MySQL doesn't have separate type
+    case DataType.Uuid                      => "CHAR(36)"   // MySQL stores UUID as CHAR
+    case DataType.Bytea                     => "BLOB"
+  }
+
+  /** 渲染默认值 */
+  def renderDefault(dv: DefaultValue): String = dv match {
+    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
+    case DefaultValue.IntLiteral(i)     => i.toString
+    case DefaultValue.LongLiteral(l)    => l.toString
+    case DefaultValue.DoubleLiteral(d)  => d.toString
+    case DefaultValue.DecimalLiteral(d) => d.toString
+    case DefaultValue.BooleanLiteral(b) => if b then "1" else "0"  // MySQL uses 1/0 for boolean
+    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
+    case DefaultValue.RandomUuid        => "UUID()"
   }
 
   // ========== MySQL 特定类型解析 ==========
@@ -250,8 +254,8 @@ object MySQLDialect extends Dialect {
       "TINYBLOB" -> DataType.Bytea,
       "MEDIUMBLOB" -> DataType.Bytea,
       "LONGBLOB" -> DataType.Bytea,
-      "YEAR" -> DataType.SmallInt,
-      "DATETIME" -> DataType.Timestamp,
+      "YEAR" -> DataType.Integer,
+      "DATETIME" -> DataType.Timestamptz,
       "ENUM" -> DataType.Varchar(255),
       "SET" -> DataType.Varchar(255)
     )
@@ -260,7 +264,7 @@ object MySQLDialect extends Dialect {
     // MySQL 特殊处理：UNSIGNED 类型
     if normalized.contains("UNSIGNED") then
       val base = normalized.replace("UNSIGNED", "").trim
-      if base.startsWith("TINYINT") then Some(DataType.SmallInt)
+      if base.startsWith("TINYINT") then Some(DataType.Integer)
       else if base.startsWith("SMALLINT") then Some(DataType.Integer)
       else if base.startsWith("MEDIUMINT") || base.startsWith("INT") then Some(DataType.BigInt)
       else if base.startsWith("BIGINT") then Some(DataType.Decimal(20, 0))

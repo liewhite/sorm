@@ -214,25 +214,52 @@ case class DropIndexStmt(
 
 // ========== 数据类型 ==========
 
-/** SQL 数据类型 */
+/** SQL 数据类型 (简化版本，只保留核心类型) */
 enum DataType:
-  case Integer
-  case BigInt
-  case SmallInt
-  case TinyInt       // Added for completeness
-  case Decimal(precision: Int, scale: Int)
-  case Real          // Also known as Float
-  case DoublePrecision
-  case Boolean
-  case Varchar(length: Int)
-  case Text
-  case Date
-  case Time
-  case Timestamp
-  case TimestampWithTimezone
-  case Uuid
-  case Bytea         // Also known as Blob
-  case Json
-  case Jsonb
+  // 整数
+  case Integer                            // Int → INTEGER
+  case BigInt                             // Long → BIGINT
 
-// DataType 解析已移至 Dialect.parseDataType，支持方言特定的类型映射
+  // 浮点
+  case Double                             // Double → DOUBLE PRECISION
+
+  // 精确数值
+  case Decimal(precision: Int, scale: Int) // BigDecimal → DECIMAL(p, s)
+
+  // 字符串
+  case Varchar(length: Int)               // String → VARCHAR(n)
+  case Text                               // 大文本
+
+  // 布尔
+  case Boolean
+
+  // 时间
+  case Timestamptz                        // Instant/OffsetDateTime → TIMESTAMP WITH TIME ZONE
+
+  // 特殊
+  case Uuid                               // java.util.UUID
+  case Bytea                              // Array[Byte] → BYTEA/BLOB
+
+object DataType:
+  /** 默认 Varchar 长度 */
+  val DefaultVarcharLength: Int = 255
+  /** 默认 Decimal 精度 */
+  val DefaultDecimalPrecision: Int = 20
+  /** 默认 Decimal 小数位 */
+  val DefaultDecimalScale: Int = 8
+
+// ========== 默认值 ==========
+
+/** 列默认值 (类型化，便于各方言精确渲染) */
+enum DefaultValue:
+  // 类型化字面量
+  case StringLiteral(value: String)
+  case IntLiteral(value: Int)
+  case LongLiteral(value: Long)
+  case DoubleLiteral(value: Double)
+  case DecimalLiteral(value: BigDecimal)
+  case BooleanLiteral(value: Boolean)
+
+  // 数据库函数
+  case CurrentTimestamp                   // Instant.now() → CURRENT_TIMESTAMP
+  case RandomUuid                         // UUID.randomUUID() → gen_random_uuid() / UUID() / ...

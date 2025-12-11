@@ -198,24 +198,28 @@ object H2Dialect extends Dialect {
   // ========== 数据类型 ==========
 
   override protected def renderDataType(dt: DataType): String = dt match {
-    case DataType.Integer                  => "INTEGER"
-    case DataType.BigInt                   => "BIGINT"
-    case DataType.SmallInt                 => "SMALLINT"
-    case DataType.TinyInt                  => "TINYINT"
+    case DataType.Integer                   => "INTEGER"
+    case DataType.BigInt                    => "BIGINT"
+    case DataType.Double                    => "DOUBLE PRECISION"
     case DataType.Decimal(precision, scale) => s"DECIMAL($precision, $scale)"
-    case DataType.Real                     => "REAL"
-    case DataType.DoublePrecision          => "DOUBLE PRECISION"
-    case DataType.Boolean                  => "BOOLEAN"
-    case DataType.Varchar(length)          => s"VARCHAR($length)"
-    case DataType.Text                     => "CLOB"
-    case DataType.Date                     => "DATE"
-    case DataType.Time                     => "TIME"
-    case DataType.Timestamp                => "TIMESTAMP"
-    case DataType.TimestampWithTimezone    => "TIMESTAMP WITH TIME ZONE"
-    case DataType.Uuid                     => "UUID"
-    case DataType.Bytea                    => "BINARY"
-    case DataType.Json                     => "JSON"
-    case DataType.Jsonb                    => "JSON"
+    case DataType.Varchar(length)           => s"VARCHAR($length)"
+    case DataType.Text                      => "CLOB"
+    case DataType.Boolean                   => "BOOLEAN"
+    case DataType.Timestamptz               => "TIMESTAMP WITH TIME ZONE"
+    case DataType.Uuid                      => "UUID"
+    case DataType.Bytea                     => "BINARY"
+  }
+
+  /** 渲染默认值 */
+  def renderDefault(dv: DefaultValue): String = dv match {
+    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
+    case DefaultValue.IntLiteral(i)     => i.toString
+    case DefaultValue.LongLiteral(l)    => l.toString
+    case DefaultValue.DoubleLiteral(d)  => d.toString
+    case DefaultValue.DecimalLiteral(d) => d.toString
+    case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
+    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
+    case DefaultValue.RandomUuid        => "RANDOM_UUID()"
   }
 
   // ========== H2 特定类型解析 ==========
@@ -229,7 +233,8 @@ object H2Dialect extends Dialect {
       "LONGVARCHAR" -> DataType.Text,
       "NCHAR" -> DataType.Varchar(255),
       "VARBINARY" -> DataType.Bytea,
-      "LONGVARBINARY" -> DataType.Bytea
+      "LONGVARBINARY" -> DataType.Bytea,
+      "TIMESTAMP" -> DataType.Timestamptz
     )
 
   override protected def parseSpecial(normalized: String): DataType = {

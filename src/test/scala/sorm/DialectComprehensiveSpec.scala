@@ -866,86 +866,58 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       assertTrue(true)  // Handled by exception test
   }
 
-  // ========== 数据类型映射 ==========
+  // ========== 数据类型映射 (简化后只有 10 种核心类型) ==========
 
   val H2DataTypes = Map(
     DataType.Integer -> "INTEGER",
     DataType.BigInt -> "BIGINT",
-    DataType.SmallInt -> "SMALLINT",
     DataType.Decimal(10, 2) -> "DECIMAL(10, 2)",
-    DataType.Real -> "REAL",
-    DataType.DoublePrecision -> "DOUBLE PRECISION",
+    DataType.Double -> "DOUBLE PRECISION",
     DataType.Boolean -> "BOOLEAN",
     DataType.Varchar(255) -> "VARCHAR(255)",
     DataType.Text -> "CLOB",
-    DataType.Date -> "DATE",
-    DataType.Time -> "TIME",
-    DataType.Timestamp -> "TIMESTAMP",
-    DataType.TimestampWithTimezone -> "TIMESTAMP WITH TIME ZONE",
+    DataType.Timestamptz -> "TIMESTAMP WITH TIME ZONE",
     DataType.Uuid -> "UUID",
-    DataType.Bytea -> "BINARY",
-    DataType.Json -> "JSON",
-    DataType.Jsonb -> "JSON"
+    DataType.Bytea -> "BINARY"
   )
 
   val PostgresDataTypes = Map(
     DataType.Integer -> "INTEGER",
     DataType.BigInt -> "BIGINT",
-    DataType.SmallInt -> "SMALLINT",
     DataType.Decimal(10, 2) -> "DECIMAL(10, 2)",
-    DataType.Real -> "REAL",
-    DataType.DoublePrecision -> "DOUBLE PRECISION",
+    DataType.Double -> "DOUBLE PRECISION",
     DataType.Boolean -> "BOOLEAN",
     DataType.Varchar(255) -> "VARCHAR(255)",
     DataType.Text -> "TEXT",
-    DataType.Date -> "DATE",
-    DataType.Time -> "TIME",
-    DataType.Timestamp -> "TIMESTAMP",
-    DataType.TimestampWithTimezone -> "TIMESTAMP WITH TIME ZONE",
+    DataType.Timestamptz -> "TIMESTAMP WITH TIME ZONE",
     DataType.Uuid -> "UUID",
-    DataType.Bytea -> "BYTEA",
-    DataType.Json -> "JSON",
-    DataType.Jsonb -> "JSONB"
+    DataType.Bytea -> "BYTEA"
   )
 
   val MySQLDataTypes = Map(
     DataType.Integer -> "INT",
     DataType.BigInt -> "BIGINT",
-    DataType.SmallInt -> "SMALLINT",
     DataType.Decimal(10, 2) -> "DECIMAL(10, 2)",
-    DataType.Real -> "FLOAT",
-    DataType.DoublePrecision -> "DOUBLE",
+    DataType.Double -> "DOUBLE",
     DataType.Boolean -> "BOOLEAN",
     DataType.Varchar(255) -> "VARCHAR(255)",
     DataType.Text -> "TEXT",
-    DataType.Date -> "DATE",
-    DataType.Time -> "TIME",
-    DataType.Timestamp -> "TIMESTAMP",
-    DataType.TimestampWithTimezone -> "TIMESTAMP",
+    DataType.Timestamptz -> "TIMESTAMP",
     DataType.Uuid -> "CHAR(36)",
-    DataType.Bytea -> "BLOB",
-    DataType.Json -> "JSON",
-    DataType.Jsonb -> "JSON"
+    DataType.Bytea -> "BLOB"
   )
 
   val SQLiteDataTypes = Map(
     DataType.Integer -> "INTEGER",
     DataType.BigInt -> "INTEGER",
-    DataType.SmallInt -> "INTEGER",
     DataType.Decimal(10, 2) -> "REAL",
-    DataType.Real -> "REAL",
-    DataType.DoublePrecision -> "REAL",
+    DataType.Double -> "REAL",
     DataType.Boolean -> "INTEGER",
     DataType.Varchar(255) -> "TEXT",
     DataType.Text -> "TEXT",
-    DataType.Date -> "TEXT",
-    DataType.Time -> "TEXT",
-    DataType.Timestamp -> "TEXT",
-    DataType.TimestampWithTimezone -> "TEXT",
+    DataType.Timestamptz -> "TEXT",
     DataType.Uuid -> "TEXT",
-    DataType.Bytea -> "BLOB",
-    DataType.Json -> "TEXT",
-    DataType.Jsonb -> "TEXT"
+    DataType.Bytea -> "BLOB"
   )
 
   // ========== DDL 测试方法 ==========
