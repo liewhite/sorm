@@ -238,6 +238,48 @@ object MySQLDialect extends Dialect {
     case DataType.Jsonb                    => "JSON"       // MySQL doesn't have JSONB
   }
 
+  // ========== MySQL 特定类型解析 ==========
+
+  override protected def simpleTypeMap: Map[String, DataType] =
+    super.simpleTypeMap ++ Map(
+      // MySQL 特有的类型
+      "MEDIUMINT" -> DataType.Integer,
+      "TINYTEXT" -> DataType.Text,
+      "MEDIUMTEXT" -> DataType.Text,
+      "LONGTEXT" -> DataType.Text,
+      "TINYBLOB" -> DataType.Bytea,
+      "MEDIUMBLOB" -> DataType.Bytea,
+      "LONGBLOB" -> DataType.Bytea,
+      "YEAR" -> DataType.SmallInt,
+      "DATETIME" -> DataType.Timestamp,
+      "ENUM" -> DataType.Varchar(255),
+      "SET" -> DataType.Varchar(255)
+    )
+
+  override protected def parseParameterizedType(normalized: String): Option[DataType] = {
+    // MySQL 特殊处理：UNSIGNED 类型
+    if normalized.contains("UNSIGNED") then
+      val base = normalized.replace("UNSIGNED", "").trim
+      if base.startsWith("TINYINT") then Some(DataType.SmallInt)
+      else if base.startsWith("SMALLINT") then Some(DataType.Integer)
+      else if base.startsWith("MEDIUMINT") || base.startsWith("INT") then Some(DataType.BigInt)
+      else if base.startsWith("BIGINT") then Some(DataType.Decimal(20, 0))
+      else super.parseParameterizedType(base)
+    // MySQL ZEROFILL
+    else if normalized.contains("ZEROFILL") then
+      super.parseParameterizedType(normalized.replace("ZEROFILL", "").trim)
+    // MySQL 特有的 INT(n) 显示宽度
+    else if normalized.matches("INT\\(\\d+\\)") then
+      Some(DataType.Integer)
+    else
+      super.parseParameterizedType(normalized)
+  }
+
+  override protected def parseSpecial(normalized: String): DataType = {
+    // MySQL 没有更多特殊类型，返回 fallback
+    DataType.Varchar(255)
+  }
+
   // ========== MySQL 特定：ILIKE 不支持 ==========
 
   override protected def renderBinaryOperator(op: BinaryOperator): String = op match {

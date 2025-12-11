@@ -262,6 +262,25 @@ object SQLiteDialect extends Dialect {
     case DataType.Jsonb                    => "TEXT"
   }
 
+  // ========== SQLite 特定类型解析 ==========
+
+  // SQLite 使用动态类型系统，类型亲和性规则决定存储类型
+  // 参考：https://www.sqlite.org/datatype3.html
+  override protected def parseSpecial(normalized: String): DataType = {
+    // SQLite 类型亲和性规则
+    if normalized.contains("INT") then
+      DataType.Integer
+    else if normalized.contains("CHAR") || normalized.contains("CLOB") || normalized.contains("TEXT") then
+      DataType.Text
+    else if normalized.contains("BLOB") || normalized.isEmpty then
+      DataType.Bytea
+    else if normalized.contains("REAL") || normalized.contains("FLOA") || normalized.contains("DOUB") then
+      DataType.Real
+    else
+      // NUMERIC 亲和性，映射为 Decimal
+      DataType.Decimal(10, 2)
+  }
+
   // ========== SQLite 特定：ILIKE 不支持 ==========
 
   override protected def renderBinaryOperator(op: BinaryOperator): String = op match {

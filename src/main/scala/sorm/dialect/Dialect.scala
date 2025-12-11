@@ -2,7 +2,7 @@ package sorm.dialect
 
 import sorm.ast.*
 
-/** SQL 方言 sealed trait
+/** SQL 方言 trait
   *
   * 定义如何将 AST 渲染为特定数据库的 SQL 语句。
   * 每个数据库实现自己的 Dialect object。
@@ -17,7 +17,7 @@ import sorm.ast.*
   * val ctx = DbContext(ds, H2Dialect)  // DbContext[H2Dialect.type]
   * }}}
   */
-sealed trait Dialect {
+trait Dialect {
 
   /** 方言名称 */
   def name: String
@@ -250,6 +250,81 @@ sealed trait Dialect {
   /** 渲染数据类型 */
   protected def renderDataType(dt: DataType): String
 
+  // ========== 数据类型解析 ==========
+
+  /** 简单类型映射表 (不带参数的类型，子类可覆盖扩展) */
+  protected def simpleTypeMap: Map[String, DataType] = Dialect.commonSimpleTypeMap
+
+  /** 从数据库元数据的类型字符串解析为 DataType
+    *
+    * 解析分三个阶段：
+    * 1. 从 simpleTypeMap 精确匹配
+    * 2. 处理带参数的类型 (VARCHAR, DECIMAL 等)
+    * 3. 调用 parseSpecial 处理方言特定类型
+    */
+  def parseDataType(sqlTypeStr: String): DataType = {
+    val normalized = sqlTypeStr.toUpperCase.trim
+
+    // 阶段 1: 从 Map 精确匹配
+    simpleTypeMap.get(normalized) match {
+      case Some(dt) => dt
+      case None =>
+        // 阶段 2: 处理带参数的类型
+        parseParameterizedType(normalized).getOrElse {
+          // 阶段 3: 方言特定类型
+          parseSpecial(normalized)
+        }
+    }
+  }
+
+  /** 解析带参数的类型 (VARCHAR(n), DECIMAL(p,s) 等)
+    * 子类可覆盖添加更多带参数类型的处理
+    */
+  protected def parseParameterizedType(normalized: String): Option[DataType] = {
+    if normalized.startsWith("VARCHAR") || normalized.startsWith("CHARACTER VARYING") then
+      Some(parseVarchar(normalized))
+    else if normalized.startsWith("CHAR(") && !normalized.contains("VARYING") then
+      Some(parseChar(normalized))
+    else if normalized.startsWith("DECIMAL") || normalized.startsWith("NUMERIC") then
+      Some(parseDecimal(normalized))
+    else if normalized.contains("TIMESTAMP") then
+      Some(parseTimestamp(normalized))
+    else
+      None
+  }
+
+  /** 解析 VARCHAR 类型，子类可覆盖 */
+  protected def parseVarchar(normalized: String): DataType = {
+    val len = Dialect.extractLength(normalized).getOrElse(255)
+    DataType.Varchar(len)
+  }
+
+  /** 解析 CHAR 类型，子类可覆盖 */
+  protected def parseChar(normalized: String): DataType = {
+    val len = Dialect.extractLength(normalized).getOrElse(1)
+    if len == 36 then DataType.Uuid  // CHAR(36) 通常是 UUID
+    else DataType.Varchar(len)
+  }
+
+  /** 解析 DECIMAL/NUMERIC 类型，子类可覆盖 */
+  protected def parseDecimal(normalized: String): DataType = {
+    val (p, s) = Dialect.extractPrecisionScale(normalized).getOrElse((10, 2))
+    DataType.Decimal(p, s)
+  }
+
+  /** 解析 TIMESTAMP 类型，子类可覆盖 */
+  protected def parseTimestamp(normalized: String): DataType = {
+    if normalized.contains("WITH TIME ZONE") then DataType.TimestampWithTimezone
+    else DataType.Timestamp
+  }
+
+  /** 解析方言特定的类型，默认抛异常
+    * 子类应覆盖此方法处理特有类型
+    */
+  protected def parseSpecial(normalized: String): DataType = {
+    throw new IllegalArgumentException(s"Unknown SQL type: '$normalized' in dialect $name")
+  }
+
   /** 渲染列定义 (用于CREATE TABLE和ALTER TABLE) */
   protected def renderColumnDef(col: ColumnDef): String = {
     val name = quoteIdentifier(col.name)
@@ -270,6 +345,76 @@ sealed trait Dialect {
       case "PostgreSQL" => ""  // PostgreSQL uses SERIAL type
       case "MySQL" | "H2" | "SQLite" => " AUTO_INCREMENT"
       case _ => ""
+    }
+  }
+}
+
+/** Dialect 伴生对象，包含通用类型映射和辅助方法 */
+object Dialect {
+  /** 通用的简单类型映射表 (不带参数的类型) */
+  val commonSimpleTypeMap: Map[String, DataType] = Map(
+    // Integer types
+    "TINYINT" -> DataType.TinyInt,
+    "INT1" -> DataType.TinyInt,
+    "SMALLINT" -> DataType.SmallInt,
+    "INT2" -> DataType.SmallInt,
+    "INT" -> DataType.Integer,
+    "INTEGER" -> DataType.Integer,
+    "INT4" -> DataType.Integer,
+    "BIGINT" -> DataType.BigInt,
+    "INT8" -> DataType.BigInt,
+
+    // Floating point
+    "FLOAT" -> DataType.Real,
+    "REAL" -> DataType.Real,
+    "FLOAT4" -> DataType.Real,
+    "DOUBLE" -> DataType.DoublePrecision,
+    "DOUBLE PRECISION" -> DataType.DoublePrecision,
+    "FLOAT8" -> DataType.DoublePrecision,
+
+    // Boolean
+    "BOOLEAN" -> DataType.Boolean,
+    "BOOL" -> DataType.Boolean,
+    "BIT" -> DataType.Boolean,
+
+    // Text
+    "TEXT" -> DataType.Text,
+    "CLOB" -> DataType.Text,
+
+    // Date/Time
+    "DATE" -> DataType.Date,
+    "TIME" -> DataType.Time,
+
+    // UUID
+    "UUID" -> DataType.Uuid,
+
+    // Binary
+    "BLOB" -> DataType.Bytea,
+    "BYTEA" -> DataType.Bytea,
+    "BINARY" -> DataType.Bytea,
+
+    // JSON
+    "JSON" -> DataType.Json,
+    "JSONB" -> DataType.Jsonb
+  )
+
+  /** 提取类型参数中的长度，如 VARCHAR(255) -> 255 */
+  def extractLength(s: String): Option[Int] = {
+    val regex = """.*\((\d+)\).*""".r
+    s match {
+      case regex(len) => Some(len.toInt)
+      case _ => None
+    }
+  }
+
+  /** 提取 DECIMAL(p, s) 中的精度和小数位 */
+  def extractPrecisionScale(s: String): Option[(Int, Int)] = {
+    val regex = """.*\((\d+)\s*,\s*(\d+)\).*""".r
+    val regex2 = """.*\((\d+)\).*""".r
+    s match {
+      case regex(p, sc) => Some((p.toInt, sc.toInt))
+      case regex2(p) => Some((p.toInt, 0))
+      case _ => None
     }
   }
 }

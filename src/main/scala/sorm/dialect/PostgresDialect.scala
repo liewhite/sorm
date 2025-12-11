@@ -256,6 +256,46 @@ object PostgresDialect extends Dialect {
     case DataType.Jsonb                    => "JSONB"
   }
 
+  // ========== PostgreSQL 特定类型解析 ==========
+
+  override protected def simpleTypeMap: Map[String, DataType] =
+    super.simpleTypeMap ++ Map(
+      // PostgreSQL 特有的类型
+      "SERIAL" -> DataType.Integer,
+      "SERIAL4" -> DataType.Integer,
+      "BIGSERIAL" -> DataType.BigInt,
+      "SERIAL8" -> DataType.BigInt,
+      "SMALLSERIAL" -> DataType.SmallInt,
+      "SERIAL2" -> DataType.SmallInt,
+      "CHARACTER" -> DataType.Varchar(1),
+      "BPCHAR" -> DataType.Varchar(255),  // blank-padded char
+      "NAME" -> DataType.Varchar(63),     // PostgreSQL 内部类型
+      "CITEXT" -> DataType.Text,
+      "OID" -> DataType.BigInt,
+      "MONEY" -> DataType.Decimal(19, 2),
+      "INET" -> DataType.Varchar(45),
+      "MACADDR" -> DataType.Varchar(17),
+      "INTERVAL" -> DataType.Varchar(255),
+      "XML" -> DataType.Text,
+      "TIMESTAMPTZ" -> DataType.TimestampWithTimezone,
+      "TIMETZ" -> DataType.Time
+    )
+
+  override protected def parseParameterizedType(normalized: String): Option[DataType] = {
+    // PostgreSQL 数组类型
+    if normalized.endsWith("[]") then
+      Some(DataType.Text)  // 数组类型映射为 Text（简化处理）
+    else if normalized.startsWith("CHARACTER(") then
+      Some(parseChar(normalized))
+    else
+      super.parseParameterizedType(normalized)
+  }
+
+  override protected def parseSpecial(normalized: String): DataType = {
+    // PostgreSQL 没有更多特殊类型，返回 fallback
+    DataType.Varchar(255)
+  }
+
   // ========== DDL 操作 ==========
 
   override def renderAlterTable(stmt: AlterTableStmt): RenderedSQL = {

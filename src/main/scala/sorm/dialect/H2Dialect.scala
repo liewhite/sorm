@@ -218,6 +218,25 @@ object H2Dialect extends Dialect {
     case DataType.Jsonb                    => "JSON"
   }
 
+  // ========== H2 特定类型解析 ==========
+
+  override protected def simpleTypeMap: Map[String, DataType] =
+    super.simpleTypeMap ++ Map(
+      // H2 特有的类型别名
+      "IDENTITY" -> DataType.BigInt,
+      "MEDIUMINT" -> DataType.Integer,
+      "NVARCHAR" -> DataType.Text,
+      "LONGVARCHAR" -> DataType.Text,
+      "NCHAR" -> DataType.Varchar(255),
+      "VARBINARY" -> DataType.Bytea,
+      "LONGVARBINARY" -> DataType.Bytea
+    )
+
+  override protected def parseSpecial(normalized: String): DataType = {
+    // H2 没有特殊类型需要处理，使用 fallback
+    DataType.Varchar(255)
+  }
+
   // ========== H2 特定：ILIKE 不支持 ==========
 
   override protected def renderBinaryOperator(op: BinaryOperator): String = op match {
