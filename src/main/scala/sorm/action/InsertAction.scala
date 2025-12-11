@@ -16,7 +16,7 @@ import java.sql.SQLException
   */
 final class InsertAction[T <: Product, D <: Dialect](
   private[sorm] val _stmt: InsertStmt,
-  val dialect: Dialect,
+  val dialect: D,
   private[sorm] val isNoOp: Boolean = false
 ) {
 
@@ -48,10 +48,10 @@ final class InsertAction[T <: Product, D <: Dialect](
 }
 
 object InsertAction {
-  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, dialect: Dialect): InsertAction[T, D] =
+  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, dialect: D): InsertAction[T, D] =
     new InsertAction[T, D](stmt, dialect)
 
-  def noOp[T <: Product, D <: Dialect](tableName: String, dialect: Dialect): InsertAction[T, D] =
+  def noOp[T <: Product, D <: Dialect](tableName: String, dialect: D): InsertAction[T, D] =
     new InsertAction[T, D](InsertStmt(tableName, Nil, Nil), dialect, isNoOp = true)
 }
 
@@ -63,7 +63,7 @@ object InsertAction {
 final class InsertActionWithConflict[T <: Product, D <: Dialect](
   private[sorm] val _stmt: InsertStmt,
   private[sorm] val _conflictColumns: List[String],
-  val dialect: Dialect
+  val dialect: D
 ) {
 
   /** Specify update assignments for DO UPDATE SET */
@@ -81,6 +81,6 @@ final class InsertActionWithConflict[T <: Product, D <: Dialect](
 }
 
 object InsertActionWithConflict {
-  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, conflictColumns: List[String], dialect: Dialect): InsertActionWithConflict[T, D] =
+  def apply[T <: Product, D <: Dialect](stmt: InsertStmt, conflictColumns: List[String], dialect: D): InsertActionWithConflict[T, D] =
     new InsertActionWithConflict[T, D](stmt, conflictColumns, dialect)
 }
