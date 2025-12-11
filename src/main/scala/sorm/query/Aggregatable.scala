@@ -2,11 +2,12 @@ package sorm.query
 
 import sorm.ast.*
 import sorm.codec.Decoder
+import sorm.dialect.Dialect
 
 /** Type class: 描述 Query 类型的聚合能力
   *
   * 通过依赖类型 (type member) 统一处理:
-  * - TableQuery[T]      -> AggregateQuery[R]
+  * - TableQuery[T, D]   -> AggregateQuery[R]
   * - FilteredQuery[T]   -> AggregateQuery[R]
   * - GroupedQuery[T, K] -> GroupedAggregateQuery[(K, R)]
   */
@@ -39,15 +40,15 @@ case class GroupByInfo(
 object Aggregatable {
 
   /** TableQuery 的聚合能力 */
-  given [T <: Product]: Aggregatable[TableQuery[T]] with {
+  given [T <: Product, D <: Dialect]: Aggregatable[TableQuery[T, D]] with {
     type Source = T
     type AggResult[R] = AggregateQuery[R]
 
-    def tableName(q: TableQuery[T]): String = q.getTableName
-    def whereCondition(q: TableQuery[T]): Option[ValueExpr] = None
-    def groupByInfo(q: TableQuery[T]): Option[GroupByInfo] = None
+    def tableName(q: TableQuery[T, D]): String = q.getTableName
+    def whereCondition(q: TableQuery[T, D]): Option[ValueExpr] = None
+    def groupByInfo(q: TableQuery[T, D]): Option[GroupByInfo] = None
 
-    def buildResult[R](q: TableQuery[T], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
+    def buildResult[R](q: TableQuery[T, D], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
       AggregateQuery(stmt, decoder)
   }
 

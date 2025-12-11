@@ -2,7 +2,6 @@ package sorm.action
 
 import sorm.ast.*
 import sorm.connection.DbContext
-import sorm.dialect.DialectType
 import sorm.dialect.Dialect
 import sorm.query.QueryExecutor
 import zio.*
@@ -26,7 +25,7 @@ final class DeleteAction[T](
   def sqlWithParams(using dialect: Dialect): String = dialect.renderDelete(_stmt).inlinedSQL
 
   /** Execute delete and return affected row count */
-  def execute: ZIO[DbContext[DialectType], SQLException, Long] = QueryExecutor.executeDelete(_stmt)
+  def execute: ZIO[DbContext[Dialect], SQLException, Long] = QueryExecutor.executeDelete(_stmt)
 
   // ========== Internal Accessors ==========
 

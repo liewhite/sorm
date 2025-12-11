@@ -1,6 +1,6 @@
 package sorm.connection
 
-import sorm.dialect.{Dialect, DialectType, H2Dialect, MySQLDialect, PostgresDialect, SQLiteDialect}
+import sorm.dialect.{Dialect, H2Dialect, MySQLDialect, PostgresDialect, SQLiteDialect}
 import zio.*
 import java.sql.{Connection, SQLException}
 import javax.sql.DataSource
@@ -11,18 +11,21 @@ import javax.sql.DataSource
   * - 普通操作: 每次操作获取新连接
   * - 事务操作: 复用同一连接
   *
-  * @tparam D 方言类型标记，用于编译时类型安全检查
+  * @tparam D 方言类型，用于编译时类型安全检查（协变）
   *
   * 类型安全示例:
   * {{{
-  * // 明确指定方言类型，获得编译时检查
-  * given ctx: DbContext[DialectType.MySQL] = DbContext.forMySQL(dataSource)
-  * given ctx: DbContext[DialectType.PostgreSQL] = DbContext.forPostgreSQL(dataSource)
+  * // 类型自动从 dialect 推导
+  * val ctx = DbContext(dataSource, H2Dialect)       // DbContext[H2Dialect.type]
+  * val ctx = DbContext(dataSource, MySQLDialect)    // DbContext[MySQLDialect.type]
   * }}}
+  *
+  * 协变设计使得 DbContext[H2Dialect.type] <: DbContext[Dialect]，
+  * 这样 QueryExecutor 可以使用 DbContext[Dialect] 作为统一的服务类型。
   */
-trait DbContext[+D <: DialectType] {
+trait DbContext[+D <: Dialect] {
   /** 当前使用的方言 */
-  def dialect: Dialect
+  def dialect: D
 
   /** 在连接上执行操作 */
   def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A]
@@ -30,15 +33,10 @@ trait DbContext[+D <: DialectType] {
 
 object DbContext {
 
-  // ========== 类型安全构造器 ==========
-
-  /** 创建 MySQL 方言的 DbContext
-    *
-    * 使用此构造器可获得编译时类型检查，只有MySQL支持的API才可用。
-    */
-  def forMySQL(ds: DataSource): DbContext[DialectType.MySQL] =
-    new DbContext[DialectType.MySQL] {
-      val dialect: Dialect = MySQLDialect
+  /** 通用构造器 - 从 dialect 自动推导类型 D */
+  def apply[D <: Dialect](ds: DataSource, d: D): DbContext[D] =
+    new DbContext[D] {
+      val dialect: D = d
 
       def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
         ZIO.acquireReleaseWith(
@@ -50,50 +48,19 @@ object DbContext {
         )
     }
 
-  /** 创建 PostgreSQL 方言的 DbContext (类型安全) */
-  def forPostgreSQL(ds: DataSource): DbContext[DialectType.PostgreSQL] =
-    new DbContext[DialectType.PostgreSQL] {
-      val dialect: Dialect = PostgresDialect
+  // ========== 便捷构造器 ==========
 
-      def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
-        ZIO.acquireReleaseWith(
-          acquire = ZIO.attemptBlocking(ds.getConnection()).refineToOrDie[SQLException]
-        )(
-          release = conn => ZIO.succeed(try conn.close() catch { case _: Exception => () })
-        )(
-          use = conn => ZIO.attemptBlocking(f(conn)).refineToOrDie[SQLException]
-        )
-    }
+  /** 创建 MySQL 方言的 DbContext */
+  def forMySQL(ds: DataSource): DbContext[MySQLDialect.type] = apply(ds, MySQLDialect)
 
-  /** 创建 H2 方言的 DbContext (类型安全) */
-  def forH2(ds: DataSource): DbContext[DialectType.H2] =
-    new DbContext[DialectType.H2] {
-      val dialect: Dialect = H2Dialect
+  /** 创建 PostgreSQL 方言的 DbContext */
+  def forPostgreSQL(ds: DataSource): DbContext[PostgresDialect.type] = apply(ds, PostgresDialect)
 
-      def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
-        ZIO.acquireReleaseWith(
-          acquire = ZIO.attemptBlocking(ds.getConnection()).refineToOrDie[SQLException]
-        )(
-          release = conn => ZIO.succeed(try conn.close() catch { case _: Exception => () })
-        )(
-          use = conn => ZIO.attemptBlocking(f(conn)).refineToOrDie[SQLException]
-        )
-    }
+  /** 创建 H2 方言的 DbContext */
+  def forH2(ds: DataSource): DbContext[H2Dialect.type] = apply(ds, H2Dialect)
 
-  /** 创建 SQLite 方言的 DbContext (类型安全) */
-  def forSQLite(ds: DataSource): DbContext[DialectType.SQLite] =
-    new DbContext[DialectType.SQLite] {
-      val dialect: Dialect = SQLiteDialect
-
-      def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
-        ZIO.acquireReleaseWith(
-          acquire = ZIO.attemptBlocking(ds.getConnection()).refineToOrDie[SQLException]
-        )(
-          release = conn => ZIO.succeed(try conn.close() catch { case _: Exception => () })
-        )(
-          use = conn => ZIO.attemptBlocking(f(conn)).refineToOrDie[SQLException]
-        )
-    }
+  /** 创建 SQLite 方言的 DbContext */
+  def forSQLite(ds: DataSource): DbContext[SQLiteDialect.type] = apply(ds, SQLiteDialect)
 
   // ========== 事务支持 ==========
 
@@ -101,12 +68,12 @@ object DbContext {
     *
     * 复用同一连接，不关闭连接（由事务管理器负责）
     */
-  private[connection] def transactional[D <: DialectType](
+  private[connection] def transactional[D <: Dialect](
     conn: Connection,
-    d: Dialect
+    d: D
   ): DbContext[D] =
     new DbContext[D] {
-      val dialect: Dialect = d
+      val dialect: D = d
 
       def withConnection[A](f: Connection => A): ZIO[Any, SQLException, A] =
         ZIO.attemptBlocking(f(conn)).refineToOrDie[SQLException]
@@ -114,19 +81,23 @@ object DbContext {
 
   // ========== ZLayer 支持 ==========
 
+  /** 通用 Layer 构造器 */
+  def layer[D <: Dialect : zio.Tag](dialect: D): ZLayer[DataSource, Nothing, DbContext[D]] =
+    ZLayer.fromFunction((ds: DataSource) => apply(ds, dialect))
+
   /** 创建类型安全的 MySQL DbContext Layer */
-  def layerMySQL: ZLayer[DataSource, Nothing, DbContext[DialectType.MySQL]] =
-    ZLayer.fromFunction((ds: DataSource) => forMySQL(ds))
+  def layerMySQL: ZLayer[DataSource, Nothing, DbContext[MySQLDialect.type]] =
+    layer(MySQLDialect)
 
   /** 创建类型安全的 PostgreSQL DbContext Layer */
-  def layerPostgreSQL: ZLayer[DataSource, Nothing, DbContext[DialectType.PostgreSQL]] =
-    ZLayer.fromFunction((ds: DataSource) => forPostgreSQL(ds))
+  def layerPostgreSQL: ZLayer[DataSource, Nothing, DbContext[PostgresDialect.type]] =
+    layer(PostgresDialect)
 
   /** 创建类型安全的 H2 DbContext Layer */
-  def layerH2: ZLayer[DataSource, Nothing, DbContext[DialectType.H2]] =
-    ZLayer.fromFunction((ds: DataSource) => forH2(ds))
+  def layerH2: ZLayer[DataSource, Nothing, DbContext[H2Dialect.type]] =
+    layer(H2Dialect)
 
   /** 创建类型安全的 SQLite DbContext Layer */
-  def layerSQLite: ZLayer[DataSource, Nothing, DbContext[DialectType.SQLite]] =
-    ZLayer.fromFunction((ds: DataSource) => forSQLite(ds))
+  def layerSQLite: ZLayer[DataSource, Nothing, DbContext[SQLiteDialect.type]] =
+    layer(SQLiteDialect)
 }

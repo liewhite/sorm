@@ -1,6 +1,6 @@
 package sorm.connection
 
-import sorm.dialect.{Dialect, DialectType}
+import sorm.dialect.Dialect
 import zio.*
 import java.sql.{Connection, SQLException, Savepoint}
 import javax.sql.DataSource
@@ -8,51 +8,14 @@ import javax.sql.DataSource
 /** 事务管理器 */
 object Transaction {
 
-  /** 在事务中执行操作 (类型擦除)
+  /** 在事务中执行操作
     *
     * - 成功: 提交事务
     * - 失败: 回滚事务
     */
-  def run[R, E >: SQLException, A](
+  def run[D <: Dialect : zio.Tag, R, E >: SQLException, A](
     ds: DataSource,
-    dialect: Dialect
-  )(
-    body: ZIO[DbContext[DialectType] & R, E, A]
-  ): ZIO[R, E, A] =
-    ZIO.acquireReleaseWith(
-      acquire = ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        conn.setAutoCommit(false)
-        conn
-      }.refineToOrDie[SQLException]
-    )(
-      release = conn => ZIO.succeed {
-        try {
-          conn.setAutoCommit(true)
-          conn.close()
-        } catch {
-          case _: Exception => ()
-        }
-      }
-    ) { conn =>
-      val txContext: DbContext[DialectType] = DbContext.transactional(conn, dialect)
-
-      body.provideSomeLayer[R](ZLayer.succeed(txContext))
-        .tapBoth(
-          // 失败时回滚
-          _ => ZIO.attemptBlocking(conn.rollback()).ignore,
-          // 成功时提交
-          _ => ZIO.attemptBlocking(conn.commit()).refineToOrDie[SQLException]
-        )
-    }
-
-  /** 在事务中执行操作 (类型安全)
-    *
-    * 保留方言类型信息，用于编译时检查。
-    */
-  def runTyped[D <: DialectType : Tag, R, E >: SQLException, A](
-    ds: DataSource,
-    dialect: Dialect
+    dialect: D
   )(
     body: ZIO[DbContext[D] & R, E, A]
   ): ZIO[R, E, A] =
@@ -72,7 +35,7 @@ object Transaction {
         }
       }
     ) { conn =>
-      val txContext: DbContext[D] = DbContext.transactional[D](conn, dialect)
+      val txContext: DbContext[D] = DbContext.transactional(conn, dialect)
 
       body.provideSomeLayer[R](ZLayer.succeed(txContext))
         .tapBoth(
@@ -87,7 +50,7 @@ object Transaction {
     *
     * 必须在事务内调用
     */
-  def withSavepoint[D <: DialectType : Tag, R, E >: SQLException, A](
+  def withSavepoint[D <: Dialect : zio.Tag, R, E >: SQLException, A](
     name: String
   )(
     body: ZIO[DbContext[D] & R, E, A]

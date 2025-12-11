@@ -4,7 +4,6 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
 import sorm.connection.DbContext
-import sorm.dialect.DialectType
 import zio.*
 import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
 
@@ -17,7 +16,7 @@ object QueryExecutor {
   def executeSelect[T](
     stmt: SelectStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
+  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
     executeSelectWithParams(stmt, Nil, decoder)
 
   /** 执行聚合查询，返回单个值
@@ -27,8 +26,8 @@ object QueryExecutor {
   def executeAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R]
-  ): ZIO[DbContext[DialectType], SQLException, R] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, R] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.render(stmt)
         executeAggregateInternal(conn, rendered, decoder)
@@ -42,7 +41,7 @@ object QueryExecutor {
   def executeGroupedAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R]
-  ): ZIO[DbContext[DialectType], SQLException, List[R]] =
+  ): ZIO[DbContext[Dialect], SQLException, List[R]] =
     executeSelect(stmt, decoder)  // 复用现有逻辑
 
   /** 执行 SELECT 语句 (带额外参数) */
@@ -50,8 +49,8 @@ object QueryExecutor {
     stmt: SelectStmt,
     extraParams: List[Any],
     decoder: Decoder[T]
-  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.render(stmt)
         executeQueryInternal(conn, rendered, extraParams, decoder)
@@ -63,8 +62,8 @@ object QueryExecutor {
     sql: String,
     params: List[Any],
     decoder: Decoder[T]
-  ): ZIO[DbContext[DialectType], SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         executeQueryInternal(conn, RenderedSQL(sql, params), Nil, decoder)
       }
@@ -110,8 +109,8 @@ object QueryExecutor {
   // ========== INSERT 执行 ==========
 
   /** 执行 INSERT 语句，返回影响的行数 */
-  def executeInsert(stmt: InsertStmt): ZIO[DbContext[DialectType], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def executeInsert(stmt: InsertStmt): ZIO[DbContext[Dialect], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeUpdateInternal(conn, rendered)
@@ -122,8 +121,8 @@ object QueryExecutor {
   def executeInsertReturning[T](
     stmt: InsertStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext[DialectType], SQLException, T] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, T] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeInsertReturningInternal(conn, rendered, decoder)
@@ -134,8 +133,8 @@ object QueryExecutor {
   def executeInsertReturningOption[T](
     stmt: InsertStmt,
     decoder: Decoder[T]
-  ): ZIO[DbContext[DialectType], SQLException, Option[T]] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, Option[T]] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderInsert(stmt)
         executeInsertReturningOptionInternal(conn, rendered, decoder)
@@ -179,8 +178,8 @@ object QueryExecutor {
   // ========== UPDATE 执行 ==========
 
   /** 执行 UPDATE 语句，返回影响的行数 */
-  def executeUpdate(stmt: UpdateStmt): ZIO[DbContext[DialectType], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def executeUpdate(stmt: UpdateStmt): ZIO[DbContext[Dialect], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderUpdate(stmt)
         executeUpdateInternal(conn, rendered)
@@ -190,8 +189,8 @@ object QueryExecutor {
   // ========== DELETE 执行 ==========
 
   /** 执行 DELETE 语句，返回影响的行数 */
-  def executeDelete(stmt: DeleteStmt): ZIO[DbContext[DialectType], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def executeDelete(stmt: DeleteStmt): ZIO[DbContext[Dialect], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderDelete(stmt)
         executeUpdateInternal(conn, rendered)
@@ -201,8 +200,8 @@ object QueryExecutor {
   // ========== DDL 执行 ==========
 
   /** 执行 CREATE TABLE 语句 */
-  def executeCreateTable(stmt: CreateTableStmt): ZIO[DbContext[DialectType], SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def executeCreateTable(stmt: CreateTableStmt): ZIO[DbContext[Dialect], SQLException, Unit] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val rendered = ctx.dialect.renderCreateTable(stmt)
         val ps = conn.prepareStatement(rendered.sql)
@@ -214,8 +213,8 @@ object QueryExecutor {
     }
 
   /** 执行任意 DDL 语句 */
-  def executeDDL(sql: String): ZIO[DbContext[DialectType], SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def executeDDL(sql: String): ZIO[DbContext[Dialect], SQLException, Unit] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val stmt = conn.createStatement()
         try {
@@ -231,8 +230,8 @@ object QueryExecutor {
   def executeUpdateSQL(
     sql: String,
     params: List[Any]
-  ): ZIO[DbContext[DialectType], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  ): ZIO[DbContext[Dialect], SQLException, Long] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         executeUpdateInternal(conn, RenderedSQL(sql, params))
       }
@@ -254,27 +253,32 @@ object QueryExecutor {
   private[sorm] def setParameters(ps: PreparedStatement, params: List[Any]): Unit = {
     params.zipWithIndex.foreach { case (param, idx) =>
       val jdbcIdx = idx + 1
-      param match {
-        case v: Int                       => ps.setInt(jdbcIdx, v)
-        case v: Long                      => ps.setLong(jdbcIdx, v)
-        case v: Short                     => ps.setShort(jdbcIdx, v)
-        case v: Byte                      => ps.setByte(jdbcIdx, v)
-        case v: Double                    => ps.setDouble(jdbcIdx, v)
-        case v: Float                     => ps.setFloat(jdbcIdx, v)
-        case v: Boolean                   => ps.setBoolean(jdbcIdx, v)
-        case v: String                    => ps.setString(jdbcIdx, v)
-        case v: BigDecimal                => ps.setBigDecimal(jdbcIdx, v.bigDecimal)
-        case v: java.math.BigDecimal      => ps.setBigDecimal(jdbcIdx, v)
-        case v: java.time.LocalDate       => ps.setObject(jdbcIdx, v)
-        case v: java.time.LocalDateTime   => ps.setObject(jdbcIdx, v)
-        case v: java.time.LocalTime       => ps.setObject(jdbcIdx, v)
-        case v: java.time.Instant         => ps.setTimestamp(jdbcIdx, java.sql.Timestamp.from(v))
-        case v: java.time.OffsetDateTime  => ps.setObject(jdbcIdx, v)
-        case v: java.util.UUID            => ps.setString(jdbcIdx, v.toString)
-        case v: Array[Byte]               => ps.setBytes(jdbcIdx, v)
-        case null                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
-        case other                        => ps.setObject(jdbcIdx, other)
-      }
+      setParameter(ps, jdbcIdx, param)
     }
+  }
+
+  // Recursive helper to handle Option types
+  private def setParameter(ps: PreparedStatement, jdbcIdx: Int, param: Any): Unit = param match {
+    case Some(v)                      => setParameter(ps, jdbcIdx, v) // Unwrap Option
+    case None                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
+    case v: Int                       => ps.setInt(jdbcIdx, v)
+    case v: Long                      => ps.setLong(jdbcIdx, v)
+    case v: Short                     => ps.setShort(jdbcIdx, v)
+    case v: Byte                      => ps.setByte(jdbcIdx, v)
+    case v: Double                    => ps.setDouble(jdbcIdx, v)
+    case v: Float                     => ps.setFloat(jdbcIdx, v)
+    case v: Boolean                   => ps.setBoolean(jdbcIdx, v)
+    case v: String                    => ps.setString(jdbcIdx, v)
+    case v: BigDecimal                => ps.setBigDecimal(jdbcIdx, v.bigDecimal)
+    case v: java.math.BigDecimal      => ps.setBigDecimal(jdbcIdx, v)
+    case v: java.time.LocalDate       => ps.setObject(jdbcIdx, v)
+    case v: java.time.LocalDateTime   => ps.setObject(jdbcIdx, v)
+    case v: java.time.LocalTime       => ps.setObject(jdbcIdx, v)
+    case v: java.time.Instant         => ps.setTimestamp(jdbcIdx, java.sql.Timestamp.from(v))
+    case v: java.time.OffsetDateTime  => ps.setObject(jdbcIdx, v)
+    case v: java.util.UUID            => ps.setString(jdbcIdx, v.toString)
+    case v: Array[Byte]               => ps.setBytes(jdbcIdx, v)
+    case null                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
+    case other                        => ps.setObject(jdbcIdx, other)
   }
 }

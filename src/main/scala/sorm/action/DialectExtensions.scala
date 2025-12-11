@@ -1,6 +1,6 @@
 package sorm.action
 
-import sorm.dialect.DialectType
+import sorm.dialect.{Dialect, H2Dialect, MySQLDialect, PostgresDialect, SQLiteDialect}
 import sorm.`macro`.QueryStepMacro
 import scala.annotation.targetName
 
@@ -15,7 +15,7 @@ import scala.annotation.targetName
   *
   * Usage:
   * {{{
-  * given dbContext: DbContext[DialectType.PostgreSQL] = DbContext.forPostgreSQL(ds)
+  * val ctx = DbContext(ds, PostgresDialect)
   *
   * query[User].insert(user)
   *   .onConflict(_.email)  // ✅ compiles - PostgreSQL supports ON CONFLICT
@@ -25,56 +25,60 @@ import scala.annotation.targetName
   */
 object DialectExtensions {
 
-  /** PostgreSQL/SQLite专属：onConflict
-    *
-    * 只有当 InsertAction 的方言类型为 PostgreSQL 或 SQLite 时，IDE 才会显示此方法。
-    * MySQL 用户的 IDE 中根本看不到这个方法。
-    */
-  extension [T <: Product, D <: (DialectType.PostgreSQL | DialectType.SQLite)](
-    action: InsertAction[T, D]
-  )
-    /** Specify conflict columns for UPSERT (ON CONFLICT) - PostgreSQL/SQLite only */
-    @targetName("onConflictPostgresSQLite")
-    inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, D] =
-      ${ QueryStepMacro.onConflictImpl[T, D]('action, 'conflictSelector) }
+  /** PostgreSQL专属：onConflict */
+  extension [T <: Product](action: InsertAction[T, PostgresDialect.type])
+    /** Specify conflict columns for UPSERT (ON CONFLICT) - PostgreSQL only */
+    @targetName("onConflictPostgres")
+    inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, PostgresDialect.type] =
+      ${ QueryStepMacro.onConflictImpl[T, PostgresDialect.type]('action, 'conflictSelector) }
+
+  /** SQLite专属：onConflict */
+  extension [T <: Product](action: InsertAction[T, SQLiteDialect.type])
+    /** Specify conflict columns for UPSERT (ON CONFLICT) - SQLite only */
+    @targetName("onConflictSQLite")
+    inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, SQLiteDialect.type] =
+      ${ QueryStepMacro.onConflictImpl[T, SQLiteDialect.type]('action, 'conflictSelector) }
 
   /** MySQL专属：onDuplicateKeyUpdate
     *
     * 只有当 InsertAction 的方言类型为 MySQL 时，IDE 才会显示此方法。
     * PostgreSQL/SQLite 用户的 IDE 中根本看不到这个方法。
     */
-  extension [T <: Product, D <: DialectType.MySQL](
-    action: InsertAction[T, D]
-  )
+  extension [T <: Product](action: InsertAction[T, MySQLDialect.type])
     /** ON DUPLICATE KEY UPDATE - MySQL only */
     @targetName("onDuplicateKeyUpdateMySQL")
-    inline def onDuplicateKeyUpdate(inline updateExpr: T => T): InsertAction[T, D] =
-      ${ QueryStepMacro.onDuplicateKeyUpdateImpl[T, D]('action, 'updateExpr) }
+    inline def onDuplicateKeyUpdate(inline updateExpr: T => T): InsertAction[T, MySQLDialect.type] =
+      ${ QueryStepMacro.onDuplicateKeyUpdateImpl[T, MySQLDialect.type]('action, 'updateExpr) }
 
   /** H2专属：onConflict (H2 也支持 ON CONFLICT 语法)
     *
     * H2 从 2.0 版本开始支持 ON CONFLICT 语法。
     * 只有当 InsertAction 的方言类型为 H2 时，IDE 才会显示此方法。
     */
-  extension [T <: Product, D <: DialectType.H2](
-    action: InsertAction[T, D]
-  )
+  extension [T <: Product](action: InsertAction[T, H2Dialect.type])
     /** Specify conflict columns for UPSERT (ON CONFLICT) - H2 only */
     @targetName("onConflictH2")
-    inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, D] =
-      ${ QueryStepMacro.onConflictImpl[T, D]('action, 'conflictSelector) }
+    inline def onConflict(inline conflictSelector: T => Any): InsertActionWithConflict[T, H2Dialect.type] =
+      ${ QueryStepMacro.onConflictImpl[T, H2Dialect.type]('action, 'conflictSelector) }
 
-  /** PostgreSQL/SQLite/H2专属：returningGenerated
-    *
-    * PostgreSQL 和 SQLite (3.35.0+) 使用 RETURNING SQL 子句。
-    * H2 使用 JDBC RETURN_GENERATED_KEYS 机制（不支持 RETURNING SQL 语法）。
-    * MySQL 不支持此功能。
-    */
-  extension [T <: Product, D <: (DialectType.PostgreSQL | DialectType.SQLite | DialectType.H2)](
-    action: InsertAction[T, D]
-  )
-    /** Return generated key field - PostgreSQL/SQLite/H2 only */
-    @targetName("returningGeneratedPostgresSQLiteH2")
+  /** PostgreSQL专属：returningGenerated */
+  extension [T <: Product](action: InsertAction[T, PostgresDialect.type])
+    /** Return generated key field - PostgreSQL only */
+    @targetName("returningGeneratedPostgres")
     inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
-      ${ QueryStepMacro.returningImpl[T, D, R]('action, 'f) }
+      ${ QueryStepMacro.returningImpl[T, PostgresDialect.type, R]('action, 'f) }
+
+  /** SQLite专属：returningGenerated */
+  extension [T <: Product](action: InsertAction[T, SQLiteDialect.type])
+    /** Return generated key field - SQLite only */
+    @targetName("returningGeneratedSQLite")
+    inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
+      ${ QueryStepMacro.returningImpl[T, SQLiteDialect.type, R]('action, 'f) }
+
+  /** H2专属：returningGenerated */
+  extension [T <: Product](action: InsertAction[T, H2Dialect.type])
+    /** Return generated key field - H2 only */
+    @targetName("returningGeneratedH2")
+    inline def returningGenerated[R](inline f: T => R): InsertReturning[R] =
+      ${ QueryStepMacro.returningImpl[T, H2Dialect.type, R]('action, 'f) }
 }

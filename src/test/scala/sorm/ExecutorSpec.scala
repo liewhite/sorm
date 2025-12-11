@@ -6,7 +6,7 @@ import zio.test.Assertion.*
 import zio.test.TestAspect.*
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.dialect.{H2Dialect, DialectType}
+import sorm.dialect.{Dialect, H2Dialect}
 import sorm.connection.{DbContext, ConnectionPool, PoolConfig, Transaction}
 import sorm.query.QueryExecutor
 import javax.sql.DataSource
@@ -32,11 +32,11 @@ object ExecutorSpec extends ZIOSpecDefault {
   }
 
   // DbContext Layer (类型安全)
-  val dbContextLayer: ZLayer[DataSource, Nothing, DbContext[DialectType.H2]] =
+  val dbContextLayer: ZLayer[DataSource, Nothing, DbContext[H2Dialect.type]] =
     DbContext.layerH2
 
   // 初始化测试表
-  def initDb: ZIO[DbContext[DialectType.H2], SQLException, Unit] = {
+  def initDb: ZIO[DbContext[Dialect], SQLException, Unit] = {
     QueryExecutor.executeDDL("""DROP TABLE IF EXISTS "test_entities"""") *>
     QueryExecutor.executeDDL("""
       CREATE TABLE "test_entities" (
@@ -48,7 +48,7 @@ object ExecutorSpec extends ZIOSpecDefault {
   }
 
   // 插入测试数据
-  def insertTestData: ZIO[DbContext[DialectType.H2], SQLException, Unit] = {
+  def insertTestData: ZIO[DbContext[Dialect], SQLException, Unit] = {
     val insert = InsertStmt(
       table = "test_entities",
       columns = List("name", "value"),

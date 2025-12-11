@@ -2,12 +2,22 @@ package sorm.dialect
 
 import sorm.ast.*
 
-/** SQL 方言 trait
+/** SQL 方言 sealed trait
   *
   * 定义如何将 AST 渲染为特定数据库的 SQL 语句。
-  * 每个数据库实现自己的 Dialect。
+  * 每个数据库实现自己的 Dialect object。
+  *
+  * Dialect 同时作为：
+  * - 运行时对象：提供 SQL 渲染方法
+  * - 类型标记：用于编译时类型安全检查（通过 object 的 singleton type）
+  *
+  * 使用示例：
+  * {{{
+  * val query = Query(H2Dialect)        // Query[H2Dialect.type]
+  * val ctx = DbContext(ds, H2Dialect)  // DbContext[H2Dialect.type]
+  * }}}
   */
-trait Dialect {
+sealed trait Dialect {
 
   /** 方言名称 */
   def name: String

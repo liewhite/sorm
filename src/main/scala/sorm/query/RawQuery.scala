@@ -2,7 +2,7 @@ package sorm.query
 
 import sorm.codec.Decoder
 import sorm.connection.DbContext
-import sorm.dialect.DialectType
+import sorm.dialect.Dialect
 import zio.*
 import java.sql.SQLException
 
@@ -27,8 +27,8 @@ class RawQuery[T](
   def parameters: List[Any] = params
 
   /** Execute raw SQL query and return results */
-  def execute: ZIO[DbContext[DialectType], SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext[DialectType]] { ctx =>
+  def execute: ZIO[DbContext[Dialect], SQLException, List[T]] =
+    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
         val stmt = conn.prepareStatement(sql)
         try {
@@ -53,7 +53,7 @@ class RawQuery[T](
     }
 
   /** Execute query and return single result (fail if not exactly one) */
-  def executeSingle: ZIO[DbContext[DialectType], SQLException, T] =
+  def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
     execute.flatMap {
       case head :: Nil => ZIO.succeed(head)
       case Nil         => ZIO.fail(new SQLException("Expected single result but got none"))
@@ -61,7 +61,7 @@ class RawQuery[T](
     }
 
   /** Execute query and return Option */
-  def executeOption: ZIO[DbContext[DialectType], SQLException, Option[T]] =
+  def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
     execute.map(_.headOption)
 }
 

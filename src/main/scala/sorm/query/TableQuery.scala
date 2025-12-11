@@ -23,8 +23,11 @@ import java.sql.SQLException
   * - insert/insertAll
   * - update (whole table - dangerous!)
   * - delete (whole table - dangerous!)
+  *
+  * @tparam T Entity type
+  * @tparam D Dialect type, carried from Query[D]
   */
-final class TableQuery[T <: Product](
+final class TableQuery[T <: Product, D <: Dialect](
   private[sorm] val tableName: String,
   private[sorm] val columns: List[String],
   private[sorm] val _decoder: Decoder[T]
@@ -43,7 +46,7 @@ final class TableQuery[T <: Product](
 
   /** Filter records - adds WHERE clause */
   inline def filter(inline p: T => Boolean): FilteredQuery[T] =
-    ${ QueryStepMacro.filterTableImpl[T]('{ this }, 'p) }
+    ${ QueryStepMacro.filterTableImpl[T, D]('{ this }, 'p) }
 
   /** Alias for filter */
   inline def where(inline p: T => Boolean): FilteredQuery[T] =
@@ -51,15 +54,15 @@ final class TableQuery[T <: Product](
 
   /** Map to different type - projection */
   inline def map[R](inline f: T => R): MappedQuery[R] =
-    ${ QueryStepMacro.mapTableImpl[T, R]('{ this }, 'f) }
+    ${ QueryStepMacro.mapTableImpl[T, D, R]('{ this }, 'f) }
 
   /** Sort by field ascending */
   inline def sortBy[R](inline f: T => R): SortedQuery[T] =
-    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.Default }) }
+    ${ QueryStepMacro.sortByTableImpl[T, D, R]('{ this }, 'f, '{ false }, '{ SortNulls.Default }) }
 
   /** Sort by field descending */
   inline def sortByDesc[R](inline f: T => R): SortedQuery[T] =
-    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ true }, '{ SortNulls.Default }) }
+    ${ QueryStepMacro.sortByTableImpl[T, D, R]('{ this }, 'f, '{ true }, '{ SortNulls.Default }) }
 
   /** Alias for sortBy */
   inline def orderBy[R](inline f: T => R): SortedQuery[T] =
@@ -71,11 +74,11 @@ final class TableQuery[T <: Product](
 
   /** Sort with NULL values first */
   inline def sortByNullsFirst[R](inline f: T => R): SortedQuery[T] =
-    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsFirst }) }
+    ${ QueryStepMacro.sortByTableImpl[T, D, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsFirst }) }
 
   /** Sort with NULL values last */
   inline def sortByNullsLast[R](inline f: T => R): SortedQuery[T] =
-    ${ QueryStepMacro.sortByTableImpl[T, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsLast }) }
+    ${ QueryStepMacro.sortByTableImpl[T, D, R]('{ this }, 'f, '{ false }, '{ SortNulls.NullsLast }) }
 
   /** Limit number of results */
   def take(n: Int): LimitedQuery[T] = new LimitedQuery(
@@ -97,20 +100,20 @@ final class TableQuery[T <: Product](
 
   /** Group by key */
   inline def groupBy[K](inline f: T => K): GroupedQuery[T, K] =
-    ${ QueryStepMacro.groupByTableImpl[T, K]('{ this }, 'f) }
+    ${ QueryStepMacro.groupByTableImpl[T, D, K]('{ this }, 'f) }
 
   // ========== JOIN Operations ==========
 
   /** INNER JOIN with another table */
-  def join[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+  def join[R <: Product, D2 <: Dialect](right: TableQuery[R, D2]): JoinBuilder[T, R] =
     new JoinBuilder(this, right, JoinType.Inner)
 
   /** LEFT JOIN with another table */
-  def leftJoin[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+  def leftJoin[R <: Product, D2 <: Dialect](right: TableQuery[R, D2]): JoinBuilder[T, R] =
     new JoinBuilder(this, right, JoinType.Left)
 
   /** RIGHT JOIN with another table */
-  def rightJoin[R <: Product](right: TableQuery[R]): JoinBuilder[T, R] =
+  def rightJoin[R <: Product, D2 <: Dialect](right: TableQuery[R, D2]): JoinBuilder[T, R] =
     new JoinBuilder(this, right, JoinType.Right)
 
   // ========== Aggregate Methods ==========
@@ -121,33 +124,37 @@ final class TableQuery[T <: Product](
 
   /** Sum of field */
   inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
-    ${ AggregateMacro.sumTableImpl[T, R]('{ this }, 'f) }
+    ${ AggregateMacro.sumTableImpl[T, D, R]('{ this }, 'f) }
 
   /** Average of field */
   inline def avg[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =
-    ${ AggregateMacro.avgTableImpl[T, R]('{ this }, 'f) }
+    ${ AggregateMacro.avgTableImpl[T, D, R]('{ this }, 'f) }
 
   /** Minimum value */
   inline def min[R](inline f: T => R): AggregateQuery[Option[R]] =
-    ${ AggregateMacro.minTableImpl[T, R]('{ this }, 'f) }
+    ${ AggregateMacro.minTableImpl[T, D, R]('{ this }, 'f) }
 
   /** Maximum value */
   inline def max[R](inline f: T => R): AggregateQuery[Option[R]] =
-    ${ AggregateMacro.maxTableImpl[T, R]('{ this }, 'f) }
+    ${ AggregateMacro.maxTableImpl[T, D, R]('{ this }, 'f) }
 
   // ========== Write Operations ==========
 
-  /** Insert single record */
-  inline def insert[D <: sorm.dialect.DialectType](inline value: T)(using sorm.connection.DbContext[D]): InsertAction[T, D] =
+  /** Insert single record
+    *
+    * Returns InsertAction with the dialect type D from TableQuery.
+    * Dialect-specific operations (e.g., onConflict, onDuplicateKeyUpdate) are available in DialectExtensions.
+    */
+  inline def insert(inline value: T): InsertAction[T, D] =
     ${ QueryStepMacro.insertTableImpl[T, D]('{ this }, 'value) }
 
   /** Insert multiple records */
-  inline def insertAll[D <: sorm.dialect.DialectType](inline values: Iterable[T])(using sorm.connection.DbContext[D]): InsertAction[T, D] =
+  inline def insertAll(inline values: Iterable[T]): InsertAction[T, D] =
     ${ QueryStepMacro.insertAllTableImpl[T, D]('{ this }, 'values) }
 
   /** Update all records (dangerous!) */
   inline def update(inline f: T => T): UpdateAction[T] =
-    ${ QueryStepMacro.updateTableImpl[T]('{ this }, 'f) }
+    ${ QueryStepMacro.updateTableImpl[T, D]('{ this }, 'f) }
 
   /** Delete all records (dangerous!) */
   def delete: DeleteAction[T] =
@@ -161,9 +168,9 @@ final class TableQuery[T <: Product](
 }
 
 object TableQuery {
-  def apply[T <: Product](
+  def apply[T <: Product, D <: Dialect](
     tableName: String,
     columns: List[String],
     decoder: Decoder[T]
-  ): TableQuery[T] = new TableQuery(tableName, columns, decoder)
+  ): TableQuery[T, D] = new TableQuery[T, D](tableName, columns, decoder)
 }

@@ -85,10 +85,10 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
 
   // All dialect configurations for testing
   val allDialects: List[(String, Dialect, Query[?])] = List(
-    ("H2", H2Dialect, Query[DialectType.H2](H2Dialect)),
-    ("PostgreSQL", PostgresDialect, Query[DialectType.PostgreSQL](PostgresDialect)),
-    ("MySQL", MySQLDialect, Query[DialectType.MySQL](MySQLDialect)),
-    ("SQLite", SQLiteDialect, Query[DialectType.SQLite](SQLiteDialect))
+    ("H2", H2Dialect, Query[H2Dialect.type](H2Dialect)),
+    ("PostgreSQL", PostgresDialect, Query[PostgresDialect.type](PostgresDialect)),
+    ("MySQL", MySQLDialect, Query[MySQLDialect.type](MySQLDialect)),
+    ("SQLite", SQLiteDialect, Query[SQLiteDialect.type](SQLiteDialect))
   )
 
   // H2 DataSource for actual execution tests

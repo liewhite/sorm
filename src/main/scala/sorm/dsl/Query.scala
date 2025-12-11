@@ -1,6 +1,6 @@
 package sorm.dsl
 
-import sorm.dialect.{Dialect, DialectType, H2Dialect}
+import sorm.dialect.{Dialect, H2Dialect}
 import sorm.query.{TableQuery, RawQuery}
 import sorm.codec.Decoder
 import sorm.`macro`.QueryStepMacro
@@ -13,11 +13,17 @@ import java.sql.SQLException
 /** Query Builder - carries dialect configuration, serves as query entry point
   *
   * @tparam D Dialect type parameter for compile-time type safety
+  *
+  * 使用示例:
+  * {{{
+  * val query = Query(H2Dialect)  // Query[H2Dialect.type] - 类型自动推导
+  * query[User].filter(_.age > 18).execute
+  * }}}
   */
-class Query[D <: DialectType](val dialect: Dialect) {
+class Query[D <: Dialect](val dialect: D) {
 
   /** Query entry point - expands to TableQuery[T, D] at compile time */
-  inline def apply[T <: Product]: TableQuery[T] = ${ QueryStepMacro.queryImpl[T] }
+  inline def apply[T <: Product]: TableQuery[T, D] = ${ QueryStepMacro.queryImpl[T, D] }
 
   /** Raw SQL query with type-safe result decoding
     *
@@ -34,7 +40,7 @@ class Query[D <: DialectType](val dialect: Dialect) {
     *
     * Example:
     * {{{
-    * val query = Query.h2
+    * val query = Query(H2Dialect)
     * query.transaction {
     *   for {
     *     _ <- query[User].insert(user1).execute
@@ -43,13 +49,13 @@ class Query[D <: DialectType](val dialect: Dialect) {
     * }
     * }}}
     */
-  def transaction[R, A](block: ZIO[R & DbContext[DialectType], SQLException, A]): ZIO[R & DataSource, SQLException, A] =
+  def transaction[R, A](block: ZIO[R & DbContext[D], SQLException, A])(using zio.Tag[D]): ZIO[R & DataSource, SQLException, A] =
     ZIO.serviceWithZIO[DataSource] { ds =>
       Transaction.run(ds, dialect)(block)
     }
 
   /** Run with savepoint support within a transaction */
-  def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext[DialectType], SQLException, A]): ZIO[R & DbContext[DialectType], SQLException, A] =
+  def withSavepoint[R, A](name: String)(block: ZIO[R & DbContext[D], SQLException, A])(using zio.Tag[D]): ZIO[R & DbContext[D], SQLException, A] =
     Transaction.withSavepoint(name)(block)
 
   // ========== Schema Migration Methods ==========
@@ -58,7 +64,7 @@ class Query[D <: DialectType](val dialect: Dialect) {
     *
     * Example:
     * {{{
-    * val query = Query.h2
+    * val query = Query(H2Dialect)
     * query.migrate[User]  // Creates or updates USERS table
     * }}}
     */
@@ -98,8 +104,9 @@ class Query[D <: DialectType](val dialect: Dialect) {
 
 object Query {
 
-  def apply[D <: DialectType](dialect: Dialect): Query[D] = new Query[D](dialect)
+  /** 通用构造器 - 从 dialect 自动推导类型 */
+  def apply[D <: Dialect](dialect: D): Query[D] = new Query[D](dialect)
 
   // Predefined common dialects
-  val h2: Query[DialectType.H2] = Query[DialectType.H2](H2Dialect)
+  val h2: Query[H2Dialect.type] = Query(H2Dialect)
 }

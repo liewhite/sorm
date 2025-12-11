@@ -18,10 +18,15 @@ lazy val root = project
       "com.zaxxer" % "HikariCP" % "5.1.0"
     ),
 
+    // Database drivers
+    libraryDependencies ++= Seq(
+      "com.mysql" % "mysql-connector-j" % "8.2.0",
+      "com.h2database" % "h2" % "2.3.232"
+    ),
+
     // Test dependencies
     libraryDependencies ++= Seq(
       "org.scalameta" %% "munit" % "1.0.0" % Test,
-      "com.h2database" % "h2" % "2.3.232" % Test,
       "dev.zio" %% "zio-test" % "2.1.14" % Test,
       "dev.zio" %% "zio-test-sbt" % "2.1.14" % Test
     ),

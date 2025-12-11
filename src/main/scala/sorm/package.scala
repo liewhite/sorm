@@ -17,7 +17,7 @@ package object sorm {
   export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, returningGenerated}
 
   // Query types
-  type TableQuery[T <: Product] = query.TableQuery[T]
+  type TableQuery[T <: Product, D <: dialect.Dialect] = query.TableQuery[T, D]
   type FilteredQuery[T <: Product] = query.FilteredQuery[T]
   type MappedQuery[T] = query.MappedQuery[T]
   type SortedQuery[T] = query.SortedQuery[T]
@@ -55,8 +55,9 @@ package object sorm {
   // Dialect
   type Dialect = dialect.Dialect
   val H2Dialect = dialect.H2Dialect
-  type DialectType = dialect.DialectType
-  val DialectType = dialect.DialectType
+  val MySQLDialect = dialect.MySQLDialect
+  val PostgresDialect = dialect.PostgresDialect
+  val SQLiteDialect = dialect.SQLiteDialect
 
   // Schema
   type TableDef = schema.TableDef

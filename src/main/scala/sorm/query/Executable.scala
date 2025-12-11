@@ -3,8 +3,7 @@ package sorm.query
 import sorm.ast.SelectStmt
 import sorm.codec.Decoder
 import sorm.connection.DbContext
-import sorm.dialect.DialectType
-import sorm.dialect.{Dialect, DialectType}
+import sorm.dialect.Dialect
 import zio.*
 import java.sql.SQLException
 
@@ -24,11 +23,11 @@ trait Executable[T] {
   def sqlWithParams(using dialect: Dialect): String = dialect.render(stmt).inlinedSQL
 
   /** Execute query and return all results */
-  def execute: ZIO[DbContext[DialectType], SQLException, List[T]] =
+  def execute: ZIO[DbContext[Dialect], SQLException, List[T]] =
     QueryExecutor.executeSelect(stmt, decoder)
 
   /** Execute query and return single result (fail if not exactly one) */
-  def executeSingle: ZIO[DbContext[DialectType], SQLException, T] =
+  def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
     execute.flatMap {
       case head :: Nil => ZIO.succeed(head)
       case Nil         => ZIO.fail(new SQLException("Expected single result but got none"))
@@ -36,6 +35,6 @@ trait Executable[T] {
     }
 
   /** Execute query and return Option */
-  def executeOption: ZIO[DbContext[DialectType], SQLException, Option[T]] =
+  def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
     execute.map(_.headOption)
 }

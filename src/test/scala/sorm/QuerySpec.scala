@@ -14,14 +14,14 @@ import sorm.codec.Decoder
 import sorm.dsl.*
 import sorm.schema.{SchemaDiff, TableDef, ColumnDef}
 import sorm.ast.DataType
-import sorm.dialect.{H2Dialect, DialectType}
+import sorm.dialect.H2Dialect
 import sorm.connection.DbContext
 
 // Provide default dialect for .sql calls
 given sorm.dialect.Dialect = H2Dialect
 
 // Provide DbContext for type-level dialect inference
-given DbContext[DialectType.H2] = DbContext.forH2(null)
+given DbContext[H2Dialect.type] = DbContext.forH2(null)
 
 // Test entity with explicit annotations
 @table("USERS")

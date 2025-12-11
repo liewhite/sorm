@@ -5,7 +5,7 @@ import sorm.ast.*
 import sorm.query.*
 import sorm.codec.Decoder
 import sorm.dsl.SortNulls
-import sorm.dialect.DialectType
+import sorm.dialect.Dialect
 
 /** Macro implementations for Query Step types
   *
@@ -17,8 +17,8 @@ object QueryStepMacro {
 
   // ========== TableQuery Creation ==========
 
-  /** Implement query[T] - generates TableQuery[T] with AST */
-  def queryImpl[T <: Product: Type](using Quotes): Expr[TableQuery[T]] = {
+  /** Implement query[T] - generates TableQuery[T, D] with AST */
+  def queryImpl[T <: Product: Type, D <: Dialect: Type](using Quotes): Expr[TableQuery[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]
@@ -30,7 +30,7 @@ object QueryStepMacro {
     }
 
     '{
-      TableQuery[T](
+      TableQuery[T, D](
         ${ Expr(tableName) },
         ${ Expr.ofList(columnNames.map(Expr(_))) },
         $decoder
@@ -41,8 +41,8 @@ object QueryStepMacro {
   // ========== Filter Implementation ==========
 
   /** Implement filter on TableQuery - returns FilteredQuery with AST */
-  def filterTableImpl[T <: Product : Type](
-    queryExpr: Expr[TableQuery[T]],
+  def filterTableImpl[T <: Product : Type, D <: Dialect : Type](
+    queryExpr: Expr[TableQuery[T, D]],
     predicateExpr: Expr[T => Boolean]
   )(using Quotes): Expr[FilteredQuery[T]] = {
     import quotes.reflect.*
@@ -64,8 +64,8 @@ object QueryStepMacro {
   // ========== Map Implementation ==========
 
   /** Implement map on TableQuery - returns MappedQuery with AST */
-  def mapTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def mapTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     projectionExpr: Expr[T => R]
   )(using Quotes): Expr[MappedQuery[R]] = {
     import quotes.reflect.*
@@ -118,8 +118,8 @@ object QueryStepMacro {
   // ========== SortBy Implementation ==========
 
   /** Implement sortBy on TableQuery - returns SortedQuery with AST */
-  def sortByTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def sortByTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     orderExpr: Expr[T => R],
     descExpr: Expr[Boolean],
     nullsExpr: Expr[SortNulls]
@@ -239,8 +239,8 @@ object QueryStepMacro {
   // ========== GroupBy Implementation ==========
 
   /** Implement groupBy on TableQuery */
-  def groupByTableImpl[T <: Product : Type, K: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def groupByTableImpl[T <: Product : Type, D <: Dialect : Type, K: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     keyExpr: Expr[T => K]
   )(using Quotes): Expr[GroupedQuery[T, K]] = {
     import quotes.reflect.*
@@ -545,8 +545,8 @@ object QueryStepMacro {
   import sorm.codec.Encoder
 
   /** Implement insert on TableQuery */
-  def insertTableImpl[T <: Product: Type, D <: DialectType : Type](
-    queryExpr: Expr[TableQuery[T]],
+  def insertTableImpl[T <: Product: Type, D <: Dialect : Type](
+    queryExpr: Expr[TableQuery[T, D]],
     valueExpr: Expr[T]
   )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
@@ -588,8 +588,8 @@ object QueryStepMacro {
   }
 
   /** Implement insertAll on TableQuery */
-  def insertAllTableImpl[T <: Product: Type, D <: DialectType : Type](
-    queryExpr: Expr[TableQuery[T]],
+  def insertAllTableImpl[T <: Product: Type, D <: Dialect : Type](
+    queryExpr: Expr[TableQuery[T, D]],
     valuesExpr: Expr[Iterable[T]]
   )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
@@ -640,8 +640,8 @@ object QueryStepMacro {
   }
 
   /** Implement update on TableQuery using copy syntax */
-  def updateTableImpl[T <: Product: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def updateTableImpl[T <: Product: Type, D <: Dialect: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     copyExpr: Expr[T => T]
   )(using Quotes): Expr[UpdateAction[T]] = {
     import quotes.reflect.*
@@ -693,7 +693,7 @@ object QueryStepMacro {
   }
 
   /** Implement returningGenerated on InsertAction */
-  def returningImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type, R: Type](
+  def returningImpl[T <: Product: Type, D <: sorm.dialect.Dialect: Type, R: Type](
     actionExpr: Expr[InsertAction[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[InsertReturning[R]] = {
@@ -1172,7 +1172,7 @@ object QueryStepMacro {
   import sorm.action.{InsertActionWithConflict}
 
   /** Implement onConflict for UPSERT */
-  def onConflictImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+  def onConflictImpl[T <: Product: Type, D <: sorm.dialect.Dialect: Type](
     actionExpr: Expr[InsertAction[T, D]],
     conflictSelector: Expr[T => Any]
   )(using Quotes): Expr[InsertActionWithConflict[T, D]] = {
@@ -1189,7 +1189,7 @@ object QueryStepMacro {
   }
 
   /** Implement doUpdate for UPSERT */
-  def doUpdateImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+  def doUpdateImpl[T <: Product: Type, D <: sorm.dialect.Dialect: Type](
     actionExpr: Expr[InsertActionWithConflict[T, D]],
     updateExpr: Expr[T => T]
   )(using Quotes): Expr[InsertAction[T, D]] = {
@@ -1218,7 +1218,7 @@ object QueryStepMacro {
   }
 
   /** Implement doNothing for UPSERT */
-  def doNothingImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+  def doNothingImpl[T <: Product: Type, D <: sorm.dialect.Dialect: Type](
     actionExpr: Expr[InsertActionWithConflict[T, D]]
   )(using Quotes): Expr[InsertAction[T, D]] = {
     import quotes.reflect.*
@@ -1238,7 +1238,7 @@ object QueryStepMacro {
   }
 
   /** Implement onDuplicateKeyUpdate for MySQL UPSERT */
-  def onDuplicateKeyUpdateImpl[T <: Product: Type, D <: sorm.dialect.DialectType: Type](
+  def onDuplicateKeyUpdateImpl[T <: Product: Type, D <: sorm.dialect.Dialect: Type](
     actionExpr: Expr[InsertAction[T, D]],
     updateExpr: Expr[T => T]
   )(using Quotes): Expr[InsertAction[T, D]] = {

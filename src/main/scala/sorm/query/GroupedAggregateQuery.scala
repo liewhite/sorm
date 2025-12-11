@@ -3,7 +3,6 @@ package sorm.query
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
-import sorm.dialect.DialectType
 import sorm.dialect.Dialect
 import sorm.`macro`.AggregateMacro
 import zio.*
@@ -15,7 +14,7 @@ import java.sql.SQLException
   *
   * Example:
   * {{{
-  * query[User].groupBy(_.department).count.execute  // ZIO[DbContext[DialectType], SQLException, List[(String, Long)]]
+  * query[User].groupBy(_.department).count.execute  // ZIO[DbContext[Dialect], SQLException, List[(String, Long)]]
   * query[User].groupBy(_.department).count.sql      // "SELECT department, COUNT(*) FROM users GROUP BY department"
   * }}}
   */
@@ -34,7 +33,7 @@ final class GroupedAggregateQuery[R](
   def sqlWithParams(using dialect: Dialect): String = dialect.render(_stmt).inlinedSQL
 
   /** Execute and return the list of grouped aggregate values */
-  def execute: ZIO[DbContext[DialectType], SQLException, List[R]] =
+  def execute: ZIO[DbContext[Dialect], SQLException, List[R]] =
     QueryExecutor.executeGroupedAggregate(_stmt, _decoder)
 
   /** Add type-safe HAVING clause

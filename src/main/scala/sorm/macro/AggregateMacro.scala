@@ -3,6 +3,7 @@ package sorm.`macro`
 import scala.quoted.*
 import sorm.query.*
 import sorm.codec.Decoder
+import sorm.dialect.Dialect
 
 /** 聚合操作宏
   *
@@ -44,11 +45,11 @@ object AggregateMacro {
   // ========== SUM ==========
 
   /** SUM on TableQuery */
-  def sumTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def sumTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
-    buildFieldAggregate[TableQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+    buildFieldAggregate[TableQuery[T, D], T, R, AggregateQuery[Option[BigDecimal]]](
       queryExpr, fieldExpr,
       (q, f) => '{ AggregateBuilder.sum($q, $f) }
     )
@@ -76,11 +77,11 @@ object AggregateMacro {
   // ========== AVG ==========
 
   /** AVG on TableQuery */
-  def avgTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def avgTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[BigDecimal]]] =
-    buildFieldAggregate[TableQuery[T], T, R, AggregateQuery[Option[BigDecimal]]](
+    buildFieldAggregate[TableQuery[T, D], T, R, AggregateQuery[Option[BigDecimal]]](
       queryExpr, fieldExpr,
       (q, f) => '{ AggregateBuilder.avg($q, $f) }
     )
@@ -108,11 +109,11 @@ object AggregateMacro {
   // ========== MIN ==========
 
   /** MIN on TableQuery */
-  def minTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def minTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
-    buildFieldAggregateWithDecoder[TableQuery[T], T, R, AggregateQuery[Option[R]]](
+    buildFieldAggregateWithDecoder[TableQuery[T, D], T, R, AggregateQuery[Option[R]]](
       queryExpr, fieldExpr,
       (q, f, dec) => '{ AggregateBuilder.min($q, $f, $dec) }
     )
@@ -140,11 +141,11 @@ object AggregateMacro {
   // ========== MAX ==========
 
   /** MAX on TableQuery */
-  def maxTableImpl[T <: Product : Type, R: Type](
-    queryExpr: Expr[TableQuery[T]],
+  def maxTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
     fieldExpr: Expr[T => R]
   )(using Quotes): Expr[AggregateQuery[Option[R]]] =
-    buildFieldAggregateWithDecoder[TableQuery[T], T, R, AggregateQuery[Option[R]]](
+    buildFieldAggregateWithDecoder[TableQuery[T, D], T, R, AggregateQuery[Option[R]]](
       queryExpr, fieldExpr,
       (q, f, dec) => '{ AggregateBuilder.max($q, $f, $dec) }
     )
