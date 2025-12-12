@@ -391,7 +391,7 @@ object QueryStepMacro {
         '{ BinaryOp(
           ColumnRef(${ Expr(fieldName) }),
           BinaryOperator.Like,
-          sorm.ast.Literal(${ Expr(likePattern) })
+          sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(likePattern) }))
         ) }
 
       case Apply(Select(fieldAccess, "endsWith"), List(Literal(StringConstant(str)))) =>
@@ -400,7 +400,7 @@ object QueryStepMacro {
         '{ BinaryOp(
           ColumnRef(${ Expr(fieldName) }),
           BinaryOperator.Like,
-          sorm.ast.Literal(${ Expr(likePattern) })
+          sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(likePattern) }))
         ) }
 
       case Apply(Select(fieldAccess, "contains"), List(Literal(StringConstant(str)))) =>
@@ -409,7 +409,7 @@ object QueryStepMacro {
         '{ BinaryOp(
           ColumnRef(${ Expr(fieldName) }),
           BinaryOperator.Like,
-          sorm.ast.Literal(${ Expr(likePattern) })
+          sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(likePattern) }))
         ) }
 
       case _ =>
@@ -479,12 +479,12 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     term match {
-      case quotes.reflect.Literal(IntConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(LongConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(DoubleConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(IntConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.IntP(${ Expr(v) })) }
+      case quotes.reflect.Literal(LongConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.LongP(${ Expr(v) })) }
+      case quotes.reflect.Literal(DoubleConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.DoubleP(${ Expr(v) })) }
+      case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.FloatP(${ Expr(v) })) }
+      case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(v) })) }
+      case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.BooleanP(${ Expr(v) })) }
 
       // LocalDate.now() -> CURRENT_DATE
       case Apply(Select(localDateObj, "now"), Nil) if isLocalDateObject(localDateObj.show) =>
@@ -495,7 +495,14 @@ object QueryStepMacro {
         '{ FunctionCall("CURRENT_TIMESTAMP", Nil) }
 
       case _ =>
-        '{ sorm.ast.Literal(${ term.asExpr }) }
+        // 对于其他类型，使用 Encoder.toParam 来获取 SqlParam
+        term.tpe.asType match {
+          case '[t] =>
+            val encoder = Expr.summon[sorm.codec.Encoder[t]].getOrElse {
+              report.errorAndAbort(s"No Encoder found for type ${term.tpe.show}")
+            }
+            '{ sorm.ast.Literal($encoder.toParam(${ term.asExprOf[t] })) }
+        }
     }
   }
 
@@ -608,7 +615,7 @@ object QueryStepMacro {
     val columnNames = columns.map(_.dbName)
 
     // Build field extractors that produce encoded values
-    val fieldExtractors: List[Expr[T => Any]] = columns.map { col =>
+    val fieldExtractors: List[Expr[T => sorm.ast.SqlParam]] = columns.map { col =>
       val fieldSym = TypeRepr.of[T].typeSymbol.caseFields.find(_.name == col.scalaName).getOrElse {
         report.errorAndAbort(s"Cannot find field ${col.scalaName}")
       }
@@ -628,7 +635,7 @@ object QueryStepMacro {
     '{
       val q = $queryExpr
       val values = $valuesExpr
-      val extractors: List[T => Any] = ${ Expr.ofList(fieldExtractors) }
+      val extractors: List[T => sorm.ast.SqlParam] = ${ Expr.ofList(fieldExtractors) }
       val colNames: List[String] = ${ Expr.ofList(columnNames.map(Expr(_))) }
 
       val valuesList = values.toList
@@ -814,14 +821,21 @@ object QueryStepMacro {
     import quotes.reflect.*
 
     term match {
-      case quotes.reflect.Literal(IntConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(LongConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(DoubleConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
-      case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(${ Expr(v) }) }
+      case quotes.reflect.Literal(IntConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.IntP(${ Expr(v) })) }
+      case quotes.reflect.Literal(LongConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.LongP(${ Expr(v) })) }
+      case quotes.reflect.Literal(DoubleConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.DoubleP(${ Expr(v) })) }
+      case quotes.reflect.Literal(FloatConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.FloatP(${ Expr(v) })) }
+      case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(v) })) }
+      case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.BooleanP(${ Expr(v) })) }
       case _ =>
-        '{ sorm.ast.Literal(${ term.asExpr }) }
+        // 对于其他类型，使用 Encoder.toParam 来获取 SqlParam
+        term.tpe.asType match {
+          case '[t] =>
+            val encoder = Expr.summon[sorm.codec.Encoder[t]].getOrElse {
+              report.errorAndAbort(s"No Encoder found for type ${term.tpe.show}")
+            }
+            '{ sorm.ast.Literal($encoder.toParam(${ term.asExprOf[t] })) }
+        }
     }
   }
 

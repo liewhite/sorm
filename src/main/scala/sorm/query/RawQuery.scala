@@ -1,5 +1,6 @@
 package sorm.query
 
+import sorm.ast.SqlParam
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
@@ -10,13 +11,13 @@ import java.sql.SQLException
   *
   * Example:
   * {{{
-  * Query.raw[User]("SELECT * FROM users WHERE age > ?", List(18)).execute
+  * Query.raw[User]("SELECT * FROM users WHERE age > ?", List(SqlParam.IntP(18))).execute
   * Query.raw[(String, Int)]("SELECT name, age FROM users").execute
   * }}}
   */
 class RawQuery[T](
   private val sql: String,
-  private val params: List[Any],
+  private val params: List[SqlParam],
   private val _decoder: Decoder[T]
 ) {
 
@@ -24,7 +25,7 @@ class RawQuery[T](
   def sqlString: String = sql
 
   /** Get parameters */
-  def parameters: List[Any] = params
+  def parameters: List[SqlParam] = params
 
   /** Execute raw SQL query and return results */
   def execute: ZIO[DbContext[Dialect], SQLException, List[T]] =
@@ -66,6 +67,6 @@ class RawQuery[T](
 }
 
 object RawQuery {
-  def apply[T: Decoder](sql: String, params: List[Any] = Nil): RawQuery[T] =
+  def apply[T: Decoder](sql: String, params: List[SqlParam] = Nil): RawQuery[T] =
     new RawQuery(sql, params, summon[Decoder[T]])
 }

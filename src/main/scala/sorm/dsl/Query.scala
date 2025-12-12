@@ -1,5 +1,6 @@
 package sorm.dsl
 
+import sorm.ast.SqlParam
 import sorm.dialect.{Dialect, H2Dialect}
 import sorm.query.{TableQuery, RawQuery}
 import sorm.codec.Decoder
@@ -29,11 +30,11 @@ class Query[D <: Dialect](val dialect: D) {
     *
     * Example:
     * {{{
-    * query.raw[User]("SELECT * FROM users WHERE age > ?", List(18)).execute
+    * query.raw[User]("SELECT * FROM users WHERE age > ?", List(SqlParam.IntP(18))).execute
     * query.raw[(String, Int)]("SELECT name, age FROM users").execute
     * }}}
     */
-  def raw[T: Decoder](sql: String, params: List[Any] = Nil): RawQuery[T] =
+  def raw[T: Decoder](sql: String, params: List[SqlParam] = Nil): RawQuery[T] =
     RawQuery[T](sql, params)
 
   /** Run a block within a transaction using this Query's dialect

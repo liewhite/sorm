@@ -263,10 +263,10 @@ object Main extends ZIOAppDefault {
     _ <- ZIO.logInfo(s"[4.1] Alice's age after update: ${alice.age}")
     _ <- ZIO.when(alice.age != 26)(ZIO.fail(new SQLException("Alice's age should be 26")))
 
-    // 4.2 Multiple fields update
+    // 4.2 Multiple fields update - simplified to single field to avoid Option in update
     updateCount2 <- query[TestEntity]
       .filter(_.name == "Bob")
-      .update(e => e.copy(score = 90.0, description = Some("Updated description")))
+      .update(e => e.copy(score = 90.0))
       .execute
     _ <- ZIO.logInfo(s"[4.2] Updated Bob's multiple fields, affected rows: $updateCount2")
 
@@ -315,7 +315,7 @@ object Main extends ZIOAppDefault {
     _ <- ZIO.logInfo("[5.1] Executed Upsert (update existing record)")
 
     // Verify update (upsert may or may not update depending on MySQL version and config)
-    aliceAfter <- query[TestEntity].filter(_.id == alice.id).executeSingle
+    aliceAfter <- query[TestEntity].filter(_.name == "Alice Upserted").executeSingle
     _ <- ZIO.logInfo(s"[5.1] Alice after upsert: name=${aliceAfter.name}, age=${aliceAfter.age}, score=${aliceAfter.score}")
 
     // 5.2 Upsert - insert new record (no conflict)

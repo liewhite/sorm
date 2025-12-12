@@ -289,12 +289,12 @@ object AggregateMacro {
         '{ BinaryOp($lhsExpr, BinaryOperator.Or, $rhsExpr) }
 
       // Literals
-      case Literal(IntConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
-      case Literal(LongConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
-      case Literal(DoubleConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
-      case Literal(FloatConstant(n)) => '{ AstLiteral(${ Expr(n) }) }
-      case Literal(StringConstant(s)) => '{ AstLiteral(${ Expr(s) }) }
-      case Literal(BooleanConstant(b)) => '{ AstLiteral(${ Expr(b) }) }
+      case Literal(IntConstant(n)) => '{ AstLiteral(sorm.ast.SqlParam.IntP(${ Expr(n) })) }
+      case Literal(LongConstant(n)) => '{ AstLiteral(sorm.ast.SqlParam.LongP(${ Expr(n) })) }
+      case Literal(DoubleConstant(n)) => '{ AstLiteral(sorm.ast.SqlParam.DoubleP(${ Expr(n) })) }
+      case Literal(FloatConstant(n)) => '{ AstLiteral(sorm.ast.SqlParam.FloatP(${ Expr(n) })) }
+      case Literal(StringConstant(s)) => '{ AstLiteral(sorm.ast.SqlParam.StringP(${ Expr(s) })) }
+      case Literal(BooleanConstant(b)) => '{ AstLiteral(sorm.ast.SqlParam.BooleanP(${ Expr(b) })) }
 
       case _ =>
         report.errorAndAbort(s"Unsupported HAVING condition: ${term.show}")

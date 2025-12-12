@@ -4,6 +4,8 @@ import java.sql.{PreparedStatement, Types}
 import java.time.{LocalDate, LocalDateTime, LocalTime, Instant, OffsetDateTime, ZonedDateTime}
 import java.util.UUID
 import scala.quoted.*
+import sorm.ast.SqlParam
+import sorm.ast.SqlParam.*
 
 /** 将 Scala 值编码到 JDBC PreparedStatement
   *
@@ -18,8 +20,8 @@ trait Encoder[T] {
     */
   def encode(ps: PreparedStatement, index: Int, value: T): Unit
 
-  /** 获取编码后的值 (用于 SQL 参数收集) */
-  def toParam(value: T): Any = value
+  /** 获取编码后的值 (用于 SQL 参数收集，类型安全) */
+  def toParam(value: T): SqlParam
 }
 
 object Encoder {
@@ -28,23 +30,47 @@ object Encoder {
 
   // ========== 基础类型 ==========
 
-  given Encoder[Int] = (ps, i, v) => ps.setInt(i, v)
+  given Encoder[Int] with {
+    def encode(ps: PreparedStatement, i: Int, v: Int): Unit = ps.setInt(i, v)
+    def toParam(value: Int): SqlParam = IntP(value)
+  }
 
-  given Encoder[Long] = (ps, i, v) => ps.setLong(i, v)
+  given Encoder[Long] with {
+    def encode(ps: PreparedStatement, i: Int, v: Long): Unit = ps.setLong(i, v)
+    def toParam(value: Long): SqlParam = LongP(value)
+  }
 
-  given Encoder[Short] = (ps, i, v) => ps.setShort(i, v)
+  given Encoder[Short] with {
+    def encode(ps: PreparedStatement, i: Int, v: Short): Unit = ps.setShort(i, v)
+    def toParam(value: Short): SqlParam = ShortP(value)
+  }
 
-  given Encoder[Byte] = (ps, i, v) => ps.setByte(i, v)
+  given Encoder[Byte] with {
+    def encode(ps: PreparedStatement, i: Int, v: Byte): Unit = ps.setByte(i, v)
+    def toParam(value: Byte): SqlParam = ByteP(value)
+  }
 
-  given Encoder[Float] = (ps, i, v) => ps.setFloat(i, v)
+  given Encoder[Float] with {
+    def encode(ps: PreparedStatement, i: Int, v: Float): Unit = ps.setFloat(i, v)
+    def toParam(value: Float): SqlParam = FloatP(value)
+  }
 
-  given Encoder[Double] = (ps, i, v) => ps.setDouble(i, v)
+  given Encoder[Double] with {
+    def encode(ps: PreparedStatement, i: Int, v: Double): Unit = ps.setDouble(i, v)
+    def toParam(value: Double): SqlParam = DoubleP(value)
+  }
 
-  given Encoder[Boolean] = (ps, i, v) => ps.setBoolean(i, v)
+  given Encoder[Boolean] with {
+    def encode(ps: PreparedStatement, i: Int, v: Boolean): Unit = ps.setBoolean(i, v)
+    def toParam(value: Boolean): SqlParam = BooleanP(value)
+  }
 
-  given Encoder[String] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.VARCHAR)
-    else ps.setString(i, v)
+  given Encoder[String] with {
+    def encode(ps: PreparedStatement, i: Int, v: String): Unit =
+      if v == null then ps.setNull(i, Types.VARCHAR)
+      else ps.setString(i, v)
+    def toParam(value: String): SqlParam = SqlParam(value)
+  }
 
   // ========== 大数类型 ==========
 
@@ -53,8 +79,8 @@ object Encoder {
       if value == null then ps.setNull(index, Types.DECIMAL)
       else ps.setBigDecimal(index, value.bigDecimal)
 
-    override def toParam(value: BigDecimal): Any =
-      if value == null then null else value.bigDecimal
+    def toParam(value: BigDecimal): SqlParam =
+      if value == null then NullP else BigDecimalP(value.bigDecimal)
   }
 
   given Encoder[BigInt] with {
@@ -62,44 +88,56 @@ object Encoder {
       if value == null then ps.setNull(index, Types.BIGINT)
       else ps.setBigDecimal(index, new java.math.BigDecimal(value.bigInteger))
 
-    override def toParam(value: BigInt): Any =
-      if value == null then null else new java.math.BigDecimal(value.bigInteger)
+    def toParam(value: BigInt): SqlParam =
+      if value == null then NullP else BigDecimalP(new java.math.BigDecimal(value.bigInteger))
   }
 
   // ========== Java 时间类型 ==========
 
-  given Encoder[LocalDate] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.DATE)
-    else ps.setObject(i, v)
+  given Encoder[LocalDate] with {
+    def encode(ps: PreparedStatement, i: Int, v: LocalDate): Unit =
+      if v == null then ps.setNull(i, Types.DATE)
+      else ps.setObject(i, v)
+    def toParam(value: LocalDate): SqlParam = SqlParam(value)
+  }
 
-  given Encoder[LocalDateTime] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.TIMESTAMP)
-    else ps.setObject(i, v)
+  given Encoder[LocalDateTime] with {
+    def encode(ps: PreparedStatement, i: Int, v: LocalDateTime): Unit =
+      if v == null then ps.setNull(i, Types.TIMESTAMP)
+      else ps.setObject(i, v)
+    def toParam(value: LocalDateTime): SqlParam = SqlParam(value)
+  }
 
-  given Encoder[LocalTime] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.TIME)
-    else ps.setTime(i, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒，MySQL TIME 不支持
+  given Encoder[LocalTime] with {
+    def encode(ps: PreparedStatement, i: Int, v: LocalTime): Unit =
+      if v == null then ps.setNull(i, Types.TIME)
+      else ps.setTime(i, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒，MySQL TIME 不支持
+    def toParam(value: LocalTime): SqlParam = SqlParam(value)
+  }
 
   given Encoder[Instant] with {
     def encode(ps: PreparedStatement, index: Int, value: Instant): Unit =
       if value == null then ps.setNull(index, Types.TIMESTAMP)
       else ps.setTimestamp(index, java.sql.Timestamp.from(value))
 
-    override def toParam(value: Instant): Any =
-      if value == null then null else java.sql.Timestamp.from(value)
+    def toParam(value: Instant): SqlParam =
+      if value == null then NullP else TimestampP(java.sql.Timestamp.from(value))
   }
 
-  given Encoder[OffsetDateTime] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.TIMESTAMP_WITH_TIMEZONE)
-    else ps.setObject(i, v)
+  given Encoder[OffsetDateTime] with {
+    def encode(ps: PreparedStatement, i: Int, v: OffsetDateTime): Unit =
+      if v == null then ps.setNull(i, Types.TIMESTAMP_WITH_TIMEZONE)
+      else ps.setObject(i, v)
+    def toParam(value: OffsetDateTime): SqlParam = SqlParam(value)
+  }
 
   given Encoder[ZonedDateTime] with {
     def encode(ps: PreparedStatement, index: Int, value: ZonedDateTime): Unit =
       if value == null then ps.setNull(index, Types.TIMESTAMP_WITH_TIMEZONE)
       else ps.setObject(index, value.toOffsetDateTime)
 
-    override def toParam(value: ZonedDateTime): Any =
-      if value == null then null else value.toOffsetDateTime
+    def toParam(value: ZonedDateTime): SqlParam =
+      if value == null then NullP else OffsetDateTimeP(value.toOffsetDateTime)
   }
 
   // ========== 其他类型 ==========
@@ -109,13 +147,16 @@ object Encoder {
       if value == null then ps.setNull(index, Types.VARCHAR)
       else ps.setString(index, value.toString)
 
-    override def toParam(value: UUID): Any =
-      if value == null then null else value.toString
+    def toParam(value: UUID): SqlParam =
+      if value == null then NullP else StringP(value.toString)
   }
 
-  given Encoder[Array[Byte]] = (ps, i, v) =>
-    if v == null then ps.setNull(i, Types.BINARY)
-    else ps.setBytes(i, v)
+  given Encoder[Array[Byte]] with {
+    def encode(ps: PreparedStatement, i: Int, v: Array[Byte]): Unit =
+      if v == null then ps.setNull(i, Types.BINARY)
+      else ps.setBytes(i, v)
+    def toParam(value: Array[Byte]): SqlParam = SqlParam(value)
+  }
 
   // ========== Option 处理 ==========
 
@@ -126,29 +167,15 @@ object Encoder {
         case None    => ps.setNull(index, Types.NULL)
       }
 
-    override def toParam(value: Option[T]): Any =
-      value.map(enc.toParam).orNull
-  }
-
-  // ========== Iterable (用于 IN 子句) ==========
-
-  given [T](using enc: Encoder[T]): Encoder[Iterable[T]] with {
-    def encode(ps: PreparedStatement, index: Int, value: Iterable[T]): Unit = {
-      // 这个方法不应该直接调用，IN 子句需要特殊处理
-      throw new UnsupportedOperationException(
-        "Iterable encoder should not be used directly. Use toParam for IN clause."
-      )
-    }
-
-    override def toParam(value: Iterable[T]): Any =
-      value.map(enc.toParam).toList
+    def toParam(value: Option[T]): SqlParam =
+      value.map(enc.toParam).getOrElse(NullP)
   }
 }
 
 /** 字段编码器 - 用于从 case class 提取字段名和值 */
 trait FieldEncoder[T] {
-  /** 获取字段名和编码后的值列表 */
-  def fields(value: T): List[(String, Any)]
+  /** 获取字段名和编码后的值列表 (类型安全) */
+  def fields(value: T): List[(String, SqlParam)]
 }
 
 object FieldEncoder {
@@ -174,8 +201,8 @@ object FieldEncoderMacro {
 
     '{
       new FieldEncoder[T] {
-        def fields(value: T): List[(String, Any)] = ${
-          val fieldExtractors: List[Expr[(String, Any)]] = caseFields.map { field =>
+        def fields(value: T): List[(String, SqlParam)] = ${
+          val fieldExtractors: List[Expr[(String, SqlParam)]] = caseFields.map { field =>
             val fieldName = Expr(field.name)
             val fieldType = field.tree match {
               case vd: ValDef => vd.tpt.tpe

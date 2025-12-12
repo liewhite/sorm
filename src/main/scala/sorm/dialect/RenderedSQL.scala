@@ -1,13 +1,16 @@
 package sorm.dialect
 
+import sorm.ast.SqlParam
+import sorm.ast.SqlParam.*
+
 /** SQL 渲染结果
   *
   * @param sql    带占位符的 SQL 语句
-  * @param params 参数列表，按顺序对应占位符
+  * @param params 参数列表，按顺序对应占位符 (类型安全)
   */
 case class RenderedSQL(
   sql: String,
-  params: List[Any]
+  params: List[SqlParam]
 ) {
 
   /** 内联参数的 SQL (用于调试和日志)
@@ -18,16 +21,22 @@ case class RenderedSQL(
     var result = sql
     params.foreach { p =>
       val replacement = p match {
-        case s: String         => s"'${s.replace("'", "''")}'"
-        case null              => "NULL"
-        case b: Boolean        => if b then "TRUE" else "FALSE"
-        case bd: BigDecimal    => bd.toString
-        case d: java.time.LocalDate => s"'$d'"
-        case dt: java.time.LocalDateTime => s"'$dt'"
-        case t: java.time.LocalTime => s"'$t'"
-        case u: java.util.UUID => s"'$u'"
-        case arr: Array[Byte]  => s"X'${arr.map("%02x".format(_)).mkString}'"
-        case other             => other.toString
+        case StringP(s)         => s"'${s.replace("'", "''")}'"
+        case NullP              => "NULL"
+        case BooleanP(b)        => if b then "TRUE" else "FALSE"
+        case IntP(i)            => i.toString
+        case LongP(l)           => l.toString
+        case ShortP(s)          => s.toString
+        case ByteP(b)           => b.toString
+        case FloatP(f)          => f.toString
+        case DoubleP(d)         => d.toString
+        case BigDecimalP(bd)    => bd.toString
+        case LocalDateP(d)      => s"'$d'"
+        case LocalTimeP(t)      => s"'$t'"
+        case LocalDateTimeP(dt) => s"'$dt'"
+        case TimestampP(ts)     => s"'$ts'"
+        case OffsetDateTimeP(odt) => s"'$odt'"
+        case BytesP(arr)        => s"X'${arr.map("%02x".format(_)).mkString}'"
       }
       result = result.replaceFirst("\\?", java.util.regex.Matcher.quoteReplacement(replacement))
     }
@@ -43,7 +52,7 @@ case class RenderedSQL(
     copy(sql = sql + sqlFragment)
 
   /** 添加参数 */
-  def withParam(param: Any): RenderedSQL =
+  def withParam(param: SqlParam): RenderedSQL =
     copy(params = params :+ param)
 }
 
@@ -55,5 +64,5 @@ object RenderedSQL {
   def sql(s: String): RenderedSQL = RenderedSQL(s, Nil)
 
   /** 带单个参数 */
-  def withParam(s: String, param: Any): RenderedSQL = RenderedSQL(s, List(param))
+  def withParam(s: String, param: SqlParam): RenderedSQL = RenderedSQL(s, List(param))
 }

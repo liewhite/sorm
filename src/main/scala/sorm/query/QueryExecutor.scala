@@ -1,11 +1,13 @@
 package sorm.query
 
 import sorm.ast.*
+import sorm.ast.SqlParam
+import sorm.ast.SqlParam.*
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
 import sorm.connection.DbContext
 import zio.*
-import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
+import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement, Types}
 
 /** JDBC 查询执行器 */
 object QueryExecutor {
@@ -47,7 +49,7 @@ object QueryExecutor {
   /** 执行 SELECT 语句 (带额外参数) */
   def executeSelectWithParams[T](
     stmt: SelectStmt,
-    extraParams: List[Any],
+    extraParams: List[SqlParam],
     decoder: Decoder[T]
   ): ZIO[DbContext[Dialect], SQLException, List[T]] =
     ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
@@ -60,7 +62,7 @@ object QueryExecutor {
   /** 执行任意 SQL 查询 */
   def executeQuery[T](
     sql: String,
-    params: List[Any],
+    params: List[SqlParam],
     decoder: Decoder[T]
   ): ZIO[DbContext[Dialect], SQLException, List[T]] =
     ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
@@ -72,7 +74,7 @@ object QueryExecutor {
   private def executeQueryInternal[T](
     conn: Connection,
     rendered: RenderedSQL,
-    extraParams: List[Any],
+    extraParams: List[SqlParam],
     decoder: Decoder[T]
   ): List[T] = {
     val allParams = rendered.params ++ extraParams
@@ -229,7 +231,7 @@ object QueryExecutor {
   /** 执行任意更新语句，返回影响的行数 */
   def executeUpdateSQL(
     sql: String,
-    params: List[Any]
+    params: List[SqlParam]
   ): ZIO[DbContext[Dialect], SQLException, Long] =
     ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
       ctx.withConnection { conn =>
@@ -250,35 +252,30 @@ object QueryExecutor {
 
   // ========== 参数设置 ==========
 
-  private[sorm] def setParameters(ps: PreparedStatement, params: List[Any]): Unit = {
+  private[sorm] def setParameters(ps: PreparedStatement, params: List[SqlParam]): Unit = {
     params.zipWithIndex.foreach { case (param, idx) =>
       val jdbcIdx = idx + 1
       setParameter(ps, jdbcIdx, param)
     }
   }
 
-  // Recursive helper to handle Option types
-  private def setParameter(ps: PreparedStatement, jdbcIdx: Int, param: Any): Unit = param match {
-    case Some(v)                      => setParameter(ps, jdbcIdx, v) // Unwrap Option
-    case None                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
-    case v: Int                       => ps.setInt(jdbcIdx, v)
-    case v: Long                      => ps.setLong(jdbcIdx, v)
-    case v: Short                     => ps.setShort(jdbcIdx, v)
-    case v: Byte                      => ps.setByte(jdbcIdx, v)
-    case v: Double                    => ps.setDouble(jdbcIdx, v)
-    case v: Float                     => ps.setFloat(jdbcIdx, v)
-    case v: Boolean                   => ps.setBoolean(jdbcIdx, v)
-    case v: String                    => ps.setString(jdbcIdx, v)
-    case v: BigDecimal                => ps.setBigDecimal(jdbcIdx, v.bigDecimal)
-    case v: java.math.BigDecimal      => ps.setBigDecimal(jdbcIdx, v)
-    case v: java.time.LocalDate       => ps.setObject(jdbcIdx, v)
-    case v: java.time.LocalDateTime   => ps.setObject(jdbcIdx, v)
-    case v: java.time.LocalTime       => ps.setTime(jdbcIdx, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒
-    case v: java.time.Instant         => ps.setTimestamp(jdbcIdx, java.sql.Timestamp.from(v))
-    case v: java.time.OffsetDateTime  => ps.setObject(jdbcIdx, v)
-    case v: java.util.UUID            => ps.setString(jdbcIdx, v.toString)
-    case v: Array[Byte]               => ps.setBytes(jdbcIdx, v)
-    case null                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
-    case other                        => ps.setObject(jdbcIdx, other)
+  /** 类型安全的参数设置 - 穷尽匹配所有 SqlParam 类型 */
+  private def setParameter(ps: PreparedStatement, jdbcIdx: Int, param: SqlParam): Unit = param match {
+    case IntP(v)            => ps.setInt(jdbcIdx, v)
+    case LongP(v)           => ps.setLong(jdbcIdx, v)
+    case ShortP(v)          => ps.setShort(jdbcIdx, v)
+    case ByteP(v)           => ps.setByte(jdbcIdx, v)
+    case FloatP(v)          => ps.setFloat(jdbcIdx, v)
+    case DoubleP(v)         => ps.setDouble(jdbcIdx, v)
+    case BooleanP(v)        => ps.setBoolean(jdbcIdx, v)
+    case StringP(v)         => ps.setString(jdbcIdx, v)
+    case BigDecimalP(v)     => ps.setBigDecimal(jdbcIdx, v)
+    case LocalDateP(v)      => ps.setObject(jdbcIdx, v)
+    case LocalTimeP(v)      => ps.setTime(jdbcIdx, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒
+    case LocalDateTimeP(v)  => ps.setObject(jdbcIdx, v)
+    case TimestampP(v)      => ps.setTimestamp(jdbcIdx, v)
+    case OffsetDateTimeP(v) => ps.setObject(jdbcIdx, v)
+    case BytesP(v)          => ps.setBytes(jdbcIdx, v)
+    case NullP              => ps.setNull(jdbcIdx, Types.NULL)
   }
 }

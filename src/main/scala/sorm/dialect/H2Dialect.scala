@@ -1,6 +1,7 @@
 package sorm.dialect
 
 import sorm.ast.*
+import sorm.ast.SqlParam
 
 /** H2 数据库方言实现 */
 object H2Dialect extends Dialect {
@@ -21,7 +22,7 @@ object H2Dialect extends Dialect {
 
   override def renderSelect(stmt: SelectStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     // SELECT [DISTINCT]
     sb.append("SELECT ")
@@ -77,7 +78,7 @@ object H2Dialect extends Dialect {
 
   override def renderInsert(stmt: InsertStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     // H2 does not support ON CONFLICT or ON DUPLICATE KEY UPDATE
     // H2 uses MERGE syntax for upsert, which is a separate DSL
@@ -116,7 +117,7 @@ object H2Dialect extends Dialect {
 
   override def renderUpdate(stmt: UpdateStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     sb.append("UPDATE ")
     sb.append(quoteIdentifier(stmt.table))
@@ -145,7 +146,7 @@ object H2Dialect extends Dialect {
 
   override def renderDelete(stmt: DeleteStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     sb.append("DELETE FROM ")
     sb.append(quoteIdentifier(stmt.table))

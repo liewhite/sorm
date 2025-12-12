@@ -1,6 +1,7 @@
 package sorm.dialect
 
 import sorm.ast.*
+import sorm.ast.SqlParam
 
 /** PostgreSQL 数据库方言实现 */
 object PostgresDialect extends Dialect {
@@ -25,7 +26,7 @@ object PostgresDialect extends Dialect {
 
   override def renderSelect(stmt: SelectStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     // SELECT [DISTINCT]
     sb.append("SELECT ")
@@ -81,7 +82,7 @@ object PostgresDialect extends Dialect {
 
   override def renderInsert(stmt: InsertStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     sb.append("INSERT INTO ")
     sb.append(quoteIdentifier(stmt.table))
@@ -141,7 +142,7 @@ object PostgresDialect extends Dialect {
 
   override def renderUpdate(stmt: UpdateStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     sb.append("UPDATE ")
     sb.append(quoteIdentifier(stmt.table))
@@ -176,7 +177,7 @@ object PostgresDialect extends Dialect {
 
   override def renderDelete(stmt: DeleteStmt): RenderedSQL = {
     val sb = new StringBuilder
-    val params = collection.mutable.ListBuffer[Any]()
+    val params = collection.mutable.ListBuffer[SqlParam]()
 
     sb.append("DELETE FROM ")
     sb.append(quoteIdentifier(stmt.table))

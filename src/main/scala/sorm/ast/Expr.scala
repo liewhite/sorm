@@ -9,8 +9,8 @@ case class ColumnRef(
   table: Option[String] = None
 ) extends ValueExpr
 
-/** 字面量值 */
-case class Literal(value: Any) extends ValueExpr
+/** 字面量值 (类型安全) */
+case class Literal(value: SqlParam) extends ValueExpr
 
 /** 二元运算 */
 case class BinaryOp(
