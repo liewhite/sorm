@@ -2,12 +2,11 @@ package sorm.query
 
 import sorm.ast.*
 import sorm.ast.SqlParam
-import sorm.ast.SqlParam.*
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
 import sorm.connection.DbContext
 import zio.*
-import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement, Types}
+import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
 
 /** JDBC 查询执行器 */
 object QueryExecutor {
@@ -252,30 +251,7 @@ object QueryExecutor {
 
   // ========== 参数设置 ==========
 
-  private[sorm] def setParameters(ps: PreparedStatement, params: List[SqlParam]): Unit = {
-    params.zipWithIndex.foreach { case (param, idx) =>
-      val jdbcIdx = idx + 1
-      setParameter(ps, jdbcIdx, param)
-    }
-  }
-
-  /** 类型安全的参数设置 - 穷尽匹配所有 SqlParam 类型 */
-  private def setParameter(ps: PreparedStatement, jdbcIdx: Int, param: SqlParam): Unit = param match {
-    case IntP(v)            => ps.setInt(jdbcIdx, v)
-    case LongP(v)           => ps.setLong(jdbcIdx, v)
-    case ShortP(v)          => ps.setShort(jdbcIdx, v)
-    case ByteP(v)           => ps.setByte(jdbcIdx, v)
-    case FloatP(v)          => ps.setFloat(jdbcIdx, v)
-    case DoubleP(v)         => ps.setDouble(jdbcIdx, v)
-    case BooleanP(v)        => ps.setBoolean(jdbcIdx, v)
-    case StringP(v)         => ps.setString(jdbcIdx, v)
-    case BigDecimalP(v)     => ps.setBigDecimal(jdbcIdx, v)
-    case LocalDateP(v)      => ps.setObject(jdbcIdx, v)
-    case LocalTimeP(v)      => ps.setTime(jdbcIdx, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒
-    case LocalDateTimeP(v)  => ps.setObject(jdbcIdx, v)
-    case TimestampP(v)      => ps.setTimestamp(jdbcIdx, v)
-    case OffsetDateTimeP(v) => ps.setObject(jdbcIdx, v)
-    case BytesP(v)          => ps.setBytes(jdbcIdx, v)
-    case NullP              => ps.setNull(jdbcIdx, Types.NULL)
-  }
+  /** 批量设置参数 - 委托给 SqlParam.setAll */
+  private[sorm] def setParameters(ps: PreparedStatement, params: List[SqlParam]): Unit =
+    SqlParam.setAll(ps, params)
 }
