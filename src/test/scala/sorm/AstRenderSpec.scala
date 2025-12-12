@@ -71,13 +71,13 @@ object AstRenderSpec extends ZIOSpecDefault {
           where = Some(BinaryOp(
             ColumnRef("age"),
             BinaryOperator.Gt,
-            Literal(18)
+            Literal(SqlParam(18))
           ))
         )
         val rendered = dialect.renderSelect(stmt)
         assertTrue(
           rendered.sql == """SELECT * FROM "users" WHERE ("age" > ?)""",
-          rendered.params == List(18)
+          rendered.params == List(SqlParam(18))
         )
       },
 
@@ -86,15 +86,15 @@ object AstRenderSpec extends ZIOSpecDefault {
           columns = List(AllColumns()),
           from = TableRef("users"),
           where = Some(BinaryOp(
-            BinaryOp(ColumnRef("age"), BinaryOperator.Ge, Literal(18)),
+            BinaryOp(ColumnRef("age"), BinaryOperator.Ge, Literal(SqlParam(18))),
             BinaryOperator.And,
-            BinaryOp(ColumnRef("age"), BinaryOperator.Lt, Literal(65))
+            BinaryOp(ColumnRef("age"), BinaryOperator.Lt, Literal(SqlParam(65)))
           ))
         )
         val rendered = dialect.renderSelect(stmt)
         assertTrue(
           rendered.sql == """SELECT * FROM "users" WHERE (("age" >= ?) AND ("age" < ?))""",
-          rendered.params == List(18, 65)
+          rendered.params == List(SqlParam(18), SqlParam(65))
         )
       },
 
@@ -162,12 +162,12 @@ object AstRenderSpec extends ZIOSpecDefault {
           ),
           from = TableRef("employees"),
           groupBy = List(ColumnRef("department")),
-          having = Some(BinaryOp(Count(), BinaryOperator.Gt, Literal(5)))
+          having = Some(BinaryOp(Count(), BinaryOperator.Gt, Literal(SqlParam(5))))
         )
         val rendered = dialect.renderSelect(stmt)
         assertTrue(
           rendered.sql == """SELECT "department", COUNT(*) AS "cnt" FROM "employees" GROUP BY "department" HAVING (COUNT(*) > ?)""",
-          rendered.params == List(5)
+          rendered.params == List(SqlParam(5))
         )
       },
 
@@ -194,12 +194,12 @@ object AstRenderSpec extends ZIOSpecDefault {
         val stmt = InsertStmt(
           table = "users",
           columns = List("name", "age"),
-          values = List(List(Literal("Alice"), Literal(25)))
+          values = List(List(Literal(SqlParam("Alice")), Literal(SqlParam(25))))
         )
         val rendered = dialect.renderInsert(stmt)
         assertTrue(
           rendered.sql == """INSERT INTO "users" ("name", "age") VALUES (?, ?)""",
-          rendered.params == List("Alice", 25)
+          rendered.params == List(SqlParam("Alice"), SqlParam(25))
         )
       },
 
@@ -208,15 +208,15 @@ object AstRenderSpec extends ZIOSpecDefault {
           table = "users",
           columns = List("name", "age"),
           values = List(
-            List(Literal("Alice"), Literal(25)),
-            List(Literal("Bob"), Literal(30)),
-            List(Literal("Charlie"), Literal(17))
+            List(Literal(SqlParam("Alice")), Literal(SqlParam(25))),
+            List(Literal(SqlParam("Bob")), Literal(SqlParam(30))),
+            List(Literal(SqlParam("Charlie")), Literal(SqlParam(17)))
           )
         )
         val rendered = dialect.renderInsert(stmt)
         assertTrue(
           rendered.sql == """INSERT INTO "users" ("name", "age") VALUES (?, ?), (?, ?), (?, ?)""",
-          rendered.params == List("Alice", 25, "Bob", 30, "Charlie", 17)
+          rendered.params == List(SqlParam("Alice"), SqlParam(25), SqlParam("Bob"), SqlParam(30), SqlParam("Charlie"), SqlParam(17))
         )
       }
     ),
@@ -226,14 +226,14 @@ object AstRenderSpec extends ZIOSpecDefault {
         val stmt = UpdateStmt(
           table = "users",
           assignments = List(
-            ("age", Literal(26))
+            ("age", Literal(SqlParam(26)))
           ),
-          where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal("Alice")))
+          where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal(SqlParam("Alice"))))
         )
         val rendered = dialect.renderUpdate(stmt)
         assertTrue(
           rendered.sql == """UPDATE "users" SET "age" = ? WHERE ("name" = ?)""",
-          rendered.params == List(26, "Alice")
+          rendered.params == List(SqlParam(26), SqlParam("Alice"))
         )
       },
 
@@ -241,27 +241,27 @@ object AstRenderSpec extends ZIOSpecDefault {
         val stmt = UpdateStmt(
           table = "users",
           assignments = List(
-            ("name", Literal("Alice2")),
-            ("age", Literal(26))
+            ("name", Literal(SqlParam("Alice2"))),
+            ("age", Literal(SqlParam(26)))
           ),
-          where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(1)))
+          where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(SqlParam(1))))
         )
         val rendered = dialect.renderUpdate(stmt)
         assertTrue(
           rendered.sql == """UPDATE "users" SET "name" = ?, "age" = ? WHERE ("id" = ?)""",
-          rendered.params == List("Alice2", 26, 1)
+          rendered.params == List(SqlParam("Alice2"), SqlParam(26), SqlParam(1))
         )
       },
 
       test("update all rows") {
         val stmt = UpdateStmt(
           table = "users",
-          assignments = List(("status", Literal("active")))
+          assignments = List(("status", Literal(SqlParam("active"))))
         )
         val rendered = dialect.renderUpdate(stmt)
         assertTrue(
           rendered.sql == """UPDATE "users" SET "status" = ?""",
-          rendered.params == List("active")
+          rendered.params == List(SqlParam("active"))
         )
       }
     ),
@@ -270,12 +270,12 @@ object AstRenderSpec extends ZIOSpecDefault {
       test("simple delete") {
         val stmt = DeleteStmt(
           table = "users",
-          where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(1)))
+          where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(SqlParam(1))))
         )
         val rendered = dialect.renderDelete(stmt)
         assertTrue(
           rendered.sql == """DELETE FROM "users" WHERE ("id" = ?)""",
-          rendered.params == List(1)
+          rendered.params == List(SqlParam(1))
         )
       },
 
@@ -329,7 +329,7 @@ object AstRenderSpec extends ZIOSpecDefault {
       test("inlinedSQL should replace placeholders") {
         val rendered = RenderedSQL(
           "SELECT * FROM users WHERE age > ? AND name = ?",
-          List(18, "Alice")
+          List(SqlParam(18), SqlParam("Alice"))
         )
         val inlined = rendered.inlinedSQL
         assertTrue(
@@ -340,7 +340,7 @@ object AstRenderSpec extends ZIOSpecDefault {
       test("inlinedSQL should handle null") {
         val rendered = RenderedSQL(
           "UPDATE users SET email = ? WHERE id = ?",
-          List(null, 1)
+          List(SqlParam.NullP, SqlParam(1))
         )
         val inlined = rendered.inlinedSQL
         assertTrue(
@@ -351,7 +351,7 @@ object AstRenderSpec extends ZIOSpecDefault {
       test("inlinedSQL should escape quotes in strings") {
         val rendered = RenderedSQL(
           "INSERT INTO comments (text) VALUES (?)",
-          List("It's a test")
+          List(SqlParam("It's a test"))
         )
         val inlined = rendered.inlinedSQL
         assertTrue(
@@ -387,7 +387,7 @@ object AstRenderSpec extends ZIOSpecDefault {
         val stmt = InsertStmt(
           table = "users",
           columns = List("name"),
-          values = List(List(Literal("Alice"))),
+          values = List(List(Literal(SqlParam("Alice")))),
           returning = Some(List("id"))
         )
         assertTrue(

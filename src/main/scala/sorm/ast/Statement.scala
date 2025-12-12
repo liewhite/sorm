@@ -217,7 +217,12 @@ case class DropIndexStmt(
 
 // ========== 数据类型 ==========
 
-/** SQL 数据类型 (简化版本，只保留核心类型) */
+/** SQL 数据类型 (简化版本，只保留核心类型)
+  *
+  * 共 9 种类型：Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Timestamptz, Uuid, Bytea
+  *
+  * 注意：不支持无时区的 Date/Time/DateTime 类型，统一使用带时区的 Timestamptz
+  */
 enum DataType:
   // 整数
   case Integer                            // Int → INTEGER
@@ -236,10 +241,8 @@ enum DataType:
   // 布尔
   case Boolean
 
-  // 时间
-  case Date                               // LocalDate → DATE
-  case Time                               // LocalTime → TIME
-  case Timestamptz                        // Instant/OffsetDateTime → TIMESTAMP WITH TIME ZONE
+  // 时间 (只支持带时区的时间戳)
+  case Timestamptz                        // Instant/OffsetDateTime/ZonedDateTime → TIMESTAMP WITH TIME ZONE
 
   // 特殊
   case Uuid                               // java.util.UUID

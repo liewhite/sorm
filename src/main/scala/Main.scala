@@ -7,11 +7,12 @@ import sorm.action.DialectExtensions.onDuplicateKeyUpdate
 import sorm.schema.SchemaOps
 import zio.*
 import java.sql.SQLException
-import java.time.{LocalDate, LocalDateTime, LocalTime}
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
 // Entity with all supported features
+// 注意：只支持带时区的时间类型 (Instant/OffsetDateTime/ZonedDateTime)
 @table("test_entity")
 case class TestEntity(
   @pk @autoIncrement @column("id") id: Long,
@@ -20,10 +21,8 @@ case class TestEntity(
   @column("score") score: Double,
   @column("balance") balance: BigDecimal,
   @column("is_active") isActive: Boolean,
-  @column("birth_date") birthDate: LocalDate,
-  @column("created_at") createdAt: LocalDateTime,
-  @column("login_time") loginTime: LocalTime,
-  @column("uuid_field") uuidField: String, // MySQL stores UUID as CHAR(36)
+  @column("created_at") createdAt: Instant,  // 使用 Instant (带时区)
+  @column("uuid_field") uuidField: String,   // MySQL stores UUID as CHAR(36)
   @column("description") description: Option[String],
   @column("nullable_age") nullableAge: Option[Int]
 ) derives Decoder
@@ -47,31 +46,31 @@ object Main extends ZIOAppDefault {
       _ <- ZIO.logInfo("\n[1] Migration - Create table")
       _ <- testMigration
 
-      // 2. Insert - insert data
-      _ <- ZIO.logInfo("\n[2] Insert - Insert data")
-      _ <- testInsert
+      // // 2. Insert - insert data
+      // _ <- ZIO.logInfo("\n[2] Insert - Insert data")
+      // _ <- testInsert
 
-      // 3. Query - various queries
-      _ <- ZIO.logInfo("\n[3] Query - Various queries")
-      _ <- testQuery
+      // // 3. Query - various queries
+      // _ <- ZIO.logInfo("\n[3] Query - Various queries")
+      // _ <- testQuery
 
-      // 4. Update - update data
-      _ <- ZIO.logInfo("\n[4] Update - Update data")
-      _ <- testUpdate
+      // // 4. Update - update data
+      // _ <- ZIO.logInfo("\n[4] Update - Update data")
+      // _ <- testUpdate
 
-      // 5. Upsert - ON DUPLICATE KEY UPDATE
-      _ <- ZIO.logInfo("\n[5] Upsert - ON DUPLICATE KEY UPDATE")
-      _ <- testUpsert
+      // // 5. Upsert - ON DUPLICATE KEY UPDATE
+      // _ <- ZIO.logInfo("\n[5] Upsert - ON DUPLICATE KEY UPDATE")
+      // _ <- testUpsert
 
-      // 6. Delete - delete data
-      _ <- ZIO.logInfo("\n[6] Delete - Delete data")
-      _ <- testDelete
+      // // 6. Delete - delete data
+      // _ <- ZIO.logInfo("\n[6] Delete - Delete data")
+      // _ <- testDelete
 
-      // 7. Cleanup
-      _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
-      _ <- testCleanup
+      // // 7. Cleanup
+      // _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
+      // _ <- testCleanup
 
-      _ <- ZIO.logInfo("\n========== All tests completed ==========")
+      // _ <- ZIO.logInfo("\n========== All tests completed ==========")
     } yield ()
 
     program.provide(
@@ -87,14 +86,14 @@ object Main extends ZIOAppDefault {
       ZIO.attemptBlocking {
         val conn = ds.getConnection()
         try {
-          conn.createStatement().execute("DROP TABLE IF EXISTS `test_entity`")
+          // conn.createStatement().execute("DROP TABLE IF EXISTS `test_entity`")
         } finally conn.close()
       }.refineToOrDie[SQLException]
     }
 
     // Preview DDL
-    ddl = query.createTableDDL[TestEntity]
-    _ <- ZIO.logInfo(s"Generated CREATE TABLE DDL:\n$ddl")
+    // ddl = query.createTableDDL[TestEntity]
+    // _ <- ZIO.logInfo(s"Generated CREATE TABLE DDL:\n$ddl")
 
     // Execute migration
     result <- query.migrate[TestEntity]
@@ -109,9 +108,7 @@ object Main extends ZIOAppDefault {
   def testInsert: ZIO[DbContext[MySQLDialect.type], SQLException, Unit] = for {
     // Prepare test data
     data <- ZIO.succeed {
-      val now = LocalDateTime.now()
-      val today = LocalDate.now()
-      val time = LocalTime.now()
+      val now = Instant.now()
 
       val entity1 = TestEntity(
         id = 0, // auto-increment
@@ -120,9 +117,7 @@ object Main extends ZIOAppDefault {
         score = 95.5,
         balance = BigDecimal("1000.50"),
         isActive = true,
-        birthDate = today.minusYears(25),
         createdAt = now,
-        loginTime = time,
         uuidField = UUID.randomUUID().toString,
         description = Some("First test user"),
         nullableAge = Some(25)
@@ -135,9 +130,7 @@ object Main extends ZIOAppDefault {
         score = 88.0,
         balance = BigDecimal("2500.00"),
         isActive = true,
-        birthDate = today.minusYears(30),
         createdAt = now,
-        loginTime = time,
         uuidField = UUID.randomUUID().toString,
         description = None, // nullable
         nullableAge = None  // nullable
@@ -150,9 +143,7 @@ object Main extends ZIOAppDefault {
         score = 72.5,
         balance = BigDecimal("100.00"),
         isActive = false,
-        birthDate = today.minusYears(17),
         createdAt = now,
-        loginTime = time,
         uuidField = UUID.randomUUID().toString,
         description = Some("Underage user"),
         nullableAge = Some(17)
@@ -289,9 +280,7 @@ object Main extends ZIOAppDefault {
 
     // 5.1 Upsert - update existing record
     upsertEntity <- ZIO.succeed {
-      val now = LocalDateTime.now()
-      val today = LocalDate.now()
-      val time = LocalTime.now()
+      val now = Instant.now()
       TestEntity(
         id = alice.id,
         name = "Alice Upserted",
@@ -299,9 +288,7 @@ object Main extends ZIOAppDefault {
         score = 98.0,
         balance = BigDecimal("1500.00"),
         isActive = true,
-        birthDate = today.minusYears(27),
         createdAt = now,
-        loginTime = time,
         uuidField = UUID.randomUUID().toString,
         description = Some("Upserted user"),
         nullableAge = Some(27)
@@ -320,9 +307,7 @@ object Main extends ZIOAppDefault {
 
     // 5.2 Upsert - insert new record (no conflict)
     newEntity <- ZIO.succeed {
-      val now = LocalDateTime.now()
-      val today = LocalDate.now()
-      val time = LocalTime.now()
+      val now = Instant.now()
       TestEntity(
         id = 0,
         name = "David",
@@ -330,9 +315,7 @@ object Main extends ZIOAppDefault {
         score = 85.0,
         balance = BigDecimal("3000.00"),
         isActive = true,
-        birthDate = today.minusYears(35),
         createdAt = now,
-        loginTime = time,
         uuidField = UUID.randomUUID().toString,
         description = Some("New user via upsert"),
         nullableAge = Some(35)

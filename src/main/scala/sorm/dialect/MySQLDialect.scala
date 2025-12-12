@@ -223,9 +223,7 @@ object MySQLDialect extends Dialect {
     case DataType.Varchar(length)           => s"VARCHAR($length)"
     case DataType.Text                      => "TEXT"
     case DataType.Boolean                   => "BOOLEAN"
-    case DataType.Date                      => "DATE"
-    case DataType.Time                      => "TIME"
-    case DataType.Timestamptz               => "TIMESTAMP"  // MySQL doesn't have separate type
+    case DataType.Timestamptz               => "TIMESTAMP"  // MySQL TIMESTAMP 自动处理时区
     case DataType.Uuid                      => "CHAR(36)"   // MySQL stores UUID as CHAR
     case DataType.Bytea                     => "BLOB"
   }

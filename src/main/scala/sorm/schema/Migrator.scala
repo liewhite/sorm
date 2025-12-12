@@ -223,12 +223,17 @@ object SchemaMacro {
     else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ DataType.Decimal(DataType.DefaultDecimalPrecision, DataType.DefaultDecimalScale) }
     else if tpe =:= TypeRepr.of[BigInt] then '{ DataType.Decimal(38, 0) }
     else if tpe =:= TypeRepr.of[java.math.BigInteger] then '{ DataType.Decimal(38, 0) }
-    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Date }
-    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Time }
-    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamptz }
+    // 时间类型：只支持带时区的类型，统一映射到 Timestamptz
     else if tpe =:= TypeRepr.of[java.time.Instant] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ DataType.Timestamptz }
+    // 不支持无时区类型：LocalDate, LocalTime, LocalDateTime
+    else if tpe =:= TypeRepr.of[java.time.LocalDate] then
+      report.errorAndAbort("LocalDate is not supported. Use Instant, OffsetDateTime, or ZonedDateTime instead.")
+    else if tpe =:= TypeRepr.of[java.time.LocalTime] then
+      report.errorAndAbort("LocalTime is not supported. Use Instant, OffsetDateTime, or ZonedDateTime instead.")
+    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then
+      report.errorAndAbort("LocalDateTime is not supported (timezone ambiguity). Use Instant, OffsetDateTime, or ZonedDateTime instead.")
     else if tpe =:= TypeRepr.of[java.util.UUID] then '{ DataType.Uuid }
     else if tpe =:= TypeRepr.of[Array[Byte]] then '{ DataType.Bytea }
     else '{ DataType.Text }  // 未知类型默认为 Text

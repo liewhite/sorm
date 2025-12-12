@@ -86,7 +86,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = InsertStmt(
             table = "users",
             columns = List("name"),
-            values = List(List(Literal("Alice"))),
+            values = List(List(Literal(SqlParam("Alice")))),
             returning = Some(List("id"))
           )
           assertTrue(
@@ -98,7 +98,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = InsertStmt(
             table = "users",
             columns = List("name"),
-            values = List(List(Literal("Alice"))),
+            values = List(List(Literal(SqlParam("Alice")))),
             returning = Some(List("id"))
           )
           val result = try {
@@ -138,7 +138,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = SelectStmt(
             columns = List(AllColumns()),
             from = TableRef("users"),
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal("alice")))
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal(SqlParam("alice"))))
           )
           val rendered = H2Dialect.renderSelect(stmt)
           assertTrue(rendered.sql.contains("ILIKE"))
@@ -147,7 +147,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = SelectStmt(
             columns = List(AllColumns()),
             from = TableRef("users"),
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal("alice")))
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal(SqlParam("alice"))))
           )
           val rendered = PostgresDialect.renderSelect(stmt)
           assertTrue(rendered.sql.contains("ILIKE"))
@@ -156,7 +156,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = SelectStmt(
             columns = List(AllColumns()),
             from = TableRef("users"),
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal("alice")))
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal(SqlParam("alice"))))
           )
           val result = try {
             MySQLDialect.renderSelect(stmt)
@@ -171,7 +171,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           val stmt = SelectStmt(
             columns = List(AllColumns()),
             from = TableRef("users"),
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal("alice")))
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.ILike, Literal(SqlParam("alice"))))
           )
           val result = try {
             SQLiteDialect.renderSelect(stmt)
@@ -218,7 +218,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         val stmt = InsertStmt(
           table = "users",
           columns = List("name"),
-          values = List(List(Literal("Alice"))),
+          values = List(List(Literal(SqlParam("Alice")))),
           returning = Some(List("id"))
         )
         assertTrue(
@@ -230,7 +230,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         val stmt = InsertStmt(
           table = "users",
           columns = List("name"),
-          values = List(List(Literal("Alice"))),
+          values = List(List(Literal(SqlParam("Alice")))),
           returning = Some(List("id"))
         )
         assertTrue(
@@ -343,12 +343,12 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       val stmt = SelectStmt(
         columns = List(AllColumns()),
         from = TableRef("users"),
-        where = Some(BinaryOp(ColumnRef("age"), BinaryOperator.Gt, Literal(18)))
+        where = Some(BinaryOp(ColumnRef("age"), BinaryOperator.Gt, Literal(SqlParam(18))))
       )
       val rendered = dialect.renderSelect(stmt)
       assertTrue(
         rendered.sql.contains("WHERE"),
-        rendered.params == List(18)
+        rendered.params == List(SqlParam(18))
       )
     },
 
@@ -403,12 +403,12 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         ),
         from = TableRef("employees"),
         groupBy = List(ColumnRef("department")),
-        having = Some(BinaryOp(Count(), BinaryOperator.Gt, Literal(5)))
+        having = Some(BinaryOp(Count(), BinaryOperator.Gt, Literal(SqlParam(5))))
       )
       val rendered = dialect.renderSelect(stmt)
       assertTrue(
         rendered.sql.contains("HAVING"),
-        rendered.params.contains(5)
+        rendered.params.contains(SqlParam(5))
       )
     }
   )
@@ -440,12 +440,12 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       val stmt = SelectStmt(
         columns = List(AllColumns()),
         from = TableRef("users"),
-        where = Some(InExpr(ColumnRef("id"), List(Literal(1), Literal(2), Literal(3))))
+        where = Some(InExpr(ColumnRef("id"), List(Literal(SqlParam(1)), Literal(SqlParam(2)), Literal(SqlParam(3)))))
       )
       val rendered = dialect.renderSelect(stmt)
       assertTrue(
         rendered.sql.contains("IN"),
-        rendered.params == List(1, 2, 3)
+        rendered.params == List(SqlParam(1), SqlParam(2), SqlParam(3))
       )
     },
 
@@ -453,12 +453,12 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       val stmt = SelectStmt(
         columns = List(AllColumns()),
         from = TableRef("users"),
-        where = Some(BetweenExpr(ColumnRef("age"), Literal(18), Literal(65)))
+        where = Some(BetweenExpr(ColumnRef("age"), Literal(SqlParam(18)), Literal(SqlParam(65))))
       )
       val rendered = dialect.renderSelect(stmt)
       assertTrue(
         rendered.sql.contains("BETWEEN"),
-        rendered.params == List(18, 65)
+        rendered.params == List(SqlParam(18), SqlParam(65))
       )
     },
 
@@ -468,10 +468,10 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
           ExprColumn(
             CaseExpr(
               whenClauses = List(
-                (BinaryOp(ColumnRef("age"), BinaryOperator.Lt, Literal(18)), Literal("minor")),
-                (BinaryOp(ColumnRef("age"), BinaryOperator.Ge, Literal(65)), Literal("senior"))
+                (BinaryOp(ColumnRef("age"), BinaryOperator.Lt, Literal(SqlParam(18))), Literal(SqlParam("minor"))),
+                (BinaryOp(ColumnRef("age"), BinaryOperator.Ge, Literal(SqlParam(65))), Literal(SqlParam("senior")))
               ),
-              elseClause = Some(Literal("adult"))
+              elseClause = Some(Literal(SqlParam("adult")))
             ),
             Some("category")
           )
@@ -490,7 +490,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
 
     suite("unary operators")(
       test("NOT") {
-        val expr = UnaryOp(UnaryOperator.Not, BinaryOp(ColumnRef("active"), BinaryOperator.Eq, Literal(true)))
+        val expr = UnaryOp(UnaryOperator.Not, BinaryOp(ColumnRef("active"), BinaryOperator.Eq, Literal(SqlParam(true))))
         val stmt = SelectStmt(
           columns = List(AllColumns()),
           from = TableRef("users"),
@@ -534,11 +534,11 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     test("arithmetic operators") {
       val stmt = SelectStmt(
         columns = List(
-          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Add, Literal(10))),
-          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Sub, Literal(5))),
-          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Mul, Literal(2))),
-          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Div, Literal(2))),
-          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Mod, Literal(3)))
+          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Add, Literal(SqlParam(10)))),
+          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Sub, Literal(SqlParam(5)))),
+          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Mul, Literal(SqlParam(2)))),
+          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Div, Literal(SqlParam(2)))),
+          ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Mod, Literal(SqlParam(3))))
         ),
         from = TableRef("products")
       )
@@ -557,7 +557,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         columns = List(
           ExprColumn(
             BinaryOp(
-              BinaryOp(ColumnRef("first_name"), BinaryOperator.Concat, Literal(" ")),
+              BinaryOp(ColumnRef("first_name"), BinaryOperator.Concat, Literal(SqlParam(" "))),
               BinaryOperator.Concat,
               ColumnRef("last_name")
             ),
@@ -682,13 +682,13 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       val stmt = InsertStmt(
         table = "users",
         columns = List("name", "age"),
-        values = List(List(Literal("Alice"), Literal(25)))
+        values = List(List(Literal(SqlParam("Alice")), Literal(SqlParam(25))))
       )
       val rendered = dialect.renderInsert(stmt)
       assertTrue(
         rendered.sql.contains("INSERT INTO"),
         rendered.sql.contains("VALUES"),
-        rendered.params == List("Alice", 25)
+        rendered.params == List(SqlParam("Alice"), SqlParam(25))
       )
     },
 
@@ -697,15 +697,15 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         table = "users",
         columns = List("name", "age"),
         values = List(
-          List(Literal("Alice"), Literal(25)),
-          List(Literal("Bob"), Literal(30))
+          List(Literal(SqlParam("Alice")), Literal(SqlParam(25))),
+          List(Literal(SqlParam("Bob")), Literal(SqlParam(30)))
         )
       )
       val rendered = dialect.renderInsert(stmt)
       assertTrue(
         rendered.sql.contains("VALUES"),
         rendered.sql.count(_ == '(') >= 2,  // At least 2 value tuples
-        rendered.params == List("Alice", 25, "Bob", 30)
+        rendered.params == List(SqlParam("Alice"), SqlParam(25), SqlParam("Bob"), SqlParam(30))
       )
     }
   )
@@ -715,15 +715,15 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     test("update single column") {
       val stmt = UpdateStmt(
         table = "users",
-        assignments = List(("age", Literal(26))),
-        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(1)))
+        assignments = List(("age", Literal(SqlParam(26)))),
+        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(SqlParam(1))))
       )
       val rendered = dialect.renderUpdate(stmt)
       assertTrue(
         rendered.sql.contains("UPDATE"),
         rendered.sql.contains("SET"),
         rendered.sql.contains("WHERE"),
-        rendered.params == List(26, 1)
+        rendered.params == List(SqlParam(26), SqlParam(1))
       )
     },
 
@@ -731,14 +731,14 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       val stmt = UpdateStmt(
         table = "users",
         assignments = List(
-          ("name", Literal("Alice2")),
-          ("age", Literal(26))
+          ("name", Literal(SqlParam("Alice2"))),
+          ("age", Literal(SqlParam(26)))
         ),
-        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(1)))
+        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(SqlParam(1))))
       )
       val rendered = dialect.renderUpdate(stmt)
       assertTrue(
-        rendered.params == List("Alice2", 26, 1)
+        rendered.params == List(SqlParam("Alice2"), SqlParam(26), SqlParam(1))
       )
     }
   )
@@ -748,13 +748,13 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     test("delete with where") {
       val stmt = DeleteStmt(
         table = "users",
-        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(1)))
+        where = Some(BinaryOp(ColumnRef("id"), BinaryOperator.Eq, Literal(SqlParam(1))))
       )
       val rendered = dialect.renderDelete(stmt)
       assertTrue(
         rendered.sql.contains("DELETE FROM"),
         rendered.sql.contains("WHERE"),
-        rendered.params == List(1)
+        rendered.params == List(SqlParam(1))
       )
     },
 
@@ -791,7 +791,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     val stmt = InsertStmt(
       table = "users",
       columns = List("name"),
-      values = List(List(Literal("Alice"))),
+      values = List(List(Literal(SqlParam("Alice")))),
       returning = Some(List("id"))
     )
     val rendered = dialect.renderInsert(stmt)
@@ -805,7 +805,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     val stmt = InsertStmt(
       table = "users",
       columns = List("email", "name"),
-      values = List(List(Literal("alice@example.com"), Literal("Alice"))),
+      values = List(List(Literal(SqlParam("alice@example.com")), Literal(SqlParam("Alice")))),
       upsert = Some(UpsertClause.OnConflict(
         conflictColumns = List("email"),
         action = ConflictAction.DoNothing
@@ -823,10 +823,10 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     val stmt = InsertStmt(
       table = "users",
       columns = List("email", "name"),
-      values = List(List(Literal("alice@example.com"), Literal("Alice"))),
+      values = List(List(Literal(SqlParam("alice@example.com")), Literal(SqlParam("Alice")))),
       upsert = Some(UpsertClause.OnConflict(
         conflictColumns = List("email"),
-        action = ConflictAction.DoUpdate(List(("name", Literal("Alice Updated"))))
+        action = ConflictAction.DoUpdate(List(("name", Literal(SqlParam("Alice Updated")))))
       ))
     )
     val rendered = dialect.renderInsert(stmt)
@@ -841,9 +841,9 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
     val stmt = InsertStmt(
       table = "users",
       columns = List("email", "name"),
-      values = List(List(Literal("alice@example.com"), Literal("Alice"))),
+      values = List(List(Literal(SqlParam("alice@example.com")), Literal(SqlParam("Alice")))),
       upsert = Some(UpsertClause.OnDuplicateKeyUpdate(
-        assignments = List(("name", Literal("Alice Updated")))
+        assignments = List(("name", Literal(SqlParam("Alice Updated"))))
       ))
     )
     val rendered = dialect.renderInsert(stmt)

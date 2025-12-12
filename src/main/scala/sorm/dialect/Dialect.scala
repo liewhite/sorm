@@ -490,8 +490,10 @@ trait Dialect {
 object Dialect {
   /** 通用的简单类型映射表 (不带参数的类型)
     *
-    * 简化后的 DataType 共 11 种：
-    * Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Date, Time, Timestamptz, Uuid, Bytea
+    * 简化后的 DataType 共 10 种：
+    * Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Timestamptz, Uuid, Bytea
+    *
+    * 注意：不支持无时区的 Date/Time 类型，数据库中的 DATE/TIME/DATETIME 统一映射到 Timestamptz
     */
   val commonSimpleTypeMap: Map[String, DataType] = Map(
     // Integer types → Integer 或 BigInt
@@ -522,13 +524,14 @@ object Dialect {
     "TEXT" -> DataType.Text,
     "CLOB" -> DataType.Text,
 
-    // Date and Time
-    "DATE" -> DataType.Date,
-    "TIME" -> DataType.Time,
-
-    // Timestamp with timezone
-    "TIMESTAMPTZ" -> DataType.Timestamptz,
+    // 所有时间类型统一映射到 Timestamptz（带时区的时间戳）
+    "DATE" -> DataType.Timestamptz,          // 兼容旧数据库
+    "TIME" -> DataType.Timestamptz,          // 兼容旧数据库
+    "DATETIME" -> DataType.Timestamptz,      // MySQL
+    "TIMESTAMP" -> DataType.Timestamptz,     // MySQL/PostgreSQL
+    "TIMESTAMPTZ" -> DataType.Timestamptz,   // PostgreSQL
     "TIMESTAMP WITH TIME ZONE" -> DataType.Timestamptz,
+    "TIMESTAMP WITHOUT TIME ZONE" -> DataType.Timestamptz,
 
     // UUID
     "UUID" -> DataType.Uuid,

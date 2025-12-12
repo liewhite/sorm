@@ -53,9 +53,9 @@ object ExecutorSpec extends ZIOSpecDefault {
       table = "test_entities",
       columns = List("name", "value"),
       values = List(
-        List(Literal("Alice"), Literal(100)),
-        List(Literal("Bob"), Literal(200)),
-        List(Literal("Charlie"), Literal(300))
+        List(Literal(SqlParam("Alice")), Literal(SqlParam(100))),
+        List(Literal(SqlParam("Bob")), Literal(SqlParam(200))),
+        List(Literal(SqlParam("Charlie")), Literal(SqlParam(300)))
       )
     )
     QueryExecutor.executeInsert(insert).unit
@@ -96,7 +96,7 @@ object ExecutorSpec extends ZIOSpecDefault {
             where = Some(BinaryOp(
               ColumnRef("value"),
               BinaryOperator.Gt,
-              Literal(150)
+              Literal(SqlParam(150))
             ))
           )
           results <- QueryExecutor.executeSelect(stmt, Decoder[TestEntity])
@@ -157,7 +157,7 @@ object ExecutorSpec extends ZIOSpecDefault {
           stmt = InsertStmt(
             table = "test_entities",
             columns = List("name", "value"),
-            values = List(List(Literal("David"), Literal(400)))
+            values = List(List(Literal(SqlParam("David")), Literal(SqlParam(400))))
           )
           count <- QueryExecutor.executeInsert(stmt)
           results <- QueryExecutor.executeSelect(
@@ -180,7 +180,7 @@ object ExecutorSpec extends ZIOSpecDefault {
           stmt = InsertStmt(
             table = "test_entities",
             columns = List("name", "value"),
-            values = List(List(Literal("Eve"), Literal(500)))
+            values = List(List(Literal(SqlParam("Eve")), Literal(SqlParam(500))))
           )
           generatedId <- QueryExecutor.executeInsertReturning(stmt, Decoder[Long])
         } yield assertTrue(generatedId > 0L)
@@ -193,9 +193,9 @@ object ExecutorSpec extends ZIOSpecDefault {
             table = "test_entities",
             columns = List("name", "value"),
             values = List(
-              List(Literal("Frank"), Literal(600)),
-              List(Literal("Grace"), Literal(700)),
-              List(Literal("Henry"), Literal(800))
+              List(Literal(SqlParam("Frank")), Literal(SqlParam(600))),
+              List(Literal(SqlParam("Grace")), Literal(SqlParam(700))),
+              List(Literal(SqlParam("Henry")), Literal(SqlParam(800)))
             )
           )
           count <- QueryExecutor.executeInsert(stmt)
@@ -220,15 +220,15 @@ object ExecutorSpec extends ZIOSpecDefault {
           _ <- insertTestData
           stmt = UpdateStmt(
             table = "test_entities",
-            assignments = List(("value", Literal(999))),
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal("Alice")))
+            assignments = List(("value", Literal(SqlParam(999)))),
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal(SqlParam("Alice"))))
           )
           count <- QueryExecutor.executeUpdate(stmt)
           results <- QueryExecutor.executeSelect(
             SelectStmt(
               columns = List(ExprColumn(ColumnRef("id")), ExprColumn(ColumnRef("name")), ExprColumn(ColumnRef("value"))),
               from = TableRef("test_entities"),
-              where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal("Alice")))
+              where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal(SqlParam("Alice"))))
             ),
             Decoder[TestEntity]
           )
@@ -244,7 +244,7 @@ object ExecutorSpec extends ZIOSpecDefault {
           _ <- insertTestData
           stmt = UpdateStmt(
             table = "test_entities",
-            assignments = List(("value", Literal(0)))
+            assignments = List(("value", Literal(SqlParam(0))))
           )
           count <- QueryExecutor.executeUpdate(stmt)
           results <- QueryExecutor.executeSelect(
@@ -268,7 +268,7 @@ object ExecutorSpec extends ZIOSpecDefault {
           _ <- insertTestData
           stmt = DeleteStmt(
             table = "test_entities",
-            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal("Bob")))
+            where = Some(BinaryOp(ColumnRef("name"), BinaryOperator.Eq, Literal(SqlParam("Bob"))))
           )
           count <- QueryExecutor.executeDelete(stmt)
           results <- QueryExecutor.executeSelect(
@@ -314,12 +314,12 @@ object ExecutorSpec extends ZIOSpecDefault {
             QueryExecutor.executeInsert(InsertStmt(
               table = "test_entities",
               columns = List("name", "value"),
-              values = List(List(Literal("TxTest1"), Literal(100)))
+              values = List(List(Literal(SqlParam("TxTest1")), Literal(SqlParam(100))))
             )) *>
             QueryExecutor.executeInsert(InsertStmt(
               table = "test_entities",
               columns = List("name", "value"),
-              values = List(List(Literal("TxTest2"), Literal(200)))
+              values = List(List(Literal(SqlParam("TxTest2")), Literal(SqlParam(200))))
             ))
           }
           // 验证提交后数据存在 - 使用已注入的 DbContext
@@ -341,14 +341,14 @@ object ExecutorSpec extends ZIOSpecDefault {
           _ <- QueryExecutor.executeInsert(InsertStmt(
             table = "test_entities",
             columns = List("name", "value"),
-            values = List(List(Literal("PreExisting"), Literal(50)))
+            values = List(List(Literal(SqlParam("PreExisting")), Literal(SqlParam(50))))
           ))
           // 事务中插入后失败
           _ <- Transaction.run(ds, H2Dialect) {
             QueryExecutor.executeInsert(InsertStmt(
               table = "test_entities",
               columns = List("name", "value"),
-              values = List(List(Literal("WillRollback"), Literal(999)))
+              values = List(List(Literal(SqlParam("WillRollback")), Literal(SqlParam(999))))
             )) *>
             ZIO.fail(new SQLException("Intentional failure"))
           }.ignore

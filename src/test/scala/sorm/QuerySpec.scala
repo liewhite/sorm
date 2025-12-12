@@ -11,11 +11,14 @@ import java.sql.Connection
 // Import annotations and codecs
 import sorm.annotation.{table, column, autoIncrement, pk, index}
 import sorm.codec.Decoder
+import sorm.codec.Encoder
+import sorm.codec.Encoder.given
 import sorm.dsl.*
 import sorm.schema.{SchemaDiff, TableDef, ColumnDef}
-import sorm.ast.DataType
+import sorm.ast.{DataType, SqlParam}
 import sorm.dialect.H2Dialect
 import sorm.connection.DbContext
+
 
 
 // Test entity with explicit annotations
@@ -1074,7 +1077,7 @@ object QuerySpec extends ZIOSpecDefault {
         _ <- initDb
         users <- query.raw[User](
           "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE AGE > ? ORDER BY AGE",
-          List(20)
+          List(SqlParam(20))
         ).execute
       } yield assertTrue(
         users.length == 2,
@@ -1110,7 +1113,7 @@ object QuerySpec extends ZIOSpecDefault {
         _ <- initDb
         user <- query.raw[User](
           "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
-          List("Alice")
+          List(SqlParam("Alice"))
         ).executeSingle
       } yield assertTrue(
         user.name == "Alice",
@@ -1134,7 +1137,7 @@ object QuerySpec extends ZIOSpecDefault {
         _ <- initDb
         userOpt <- query.raw[User](
           "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
-          List("Alice")
+          List(SqlParam("Alice"))
         ).executeOption
       } yield assertTrue(
         userOpt.isDefined,
@@ -1147,7 +1150,7 @@ object QuerySpec extends ZIOSpecDefault {
         _ <- initDb
         userOpt <- query.raw[User](
           "SELECT USER_ID, USER_NAME, AGE, EMAIL FROM USERS WHERE USER_NAME = ?",
-          List("NonExistent")
+          List(SqlParam("NonExistent"))
         ).executeOption
       } yield assertTrue(
         userOpt.isEmpty
