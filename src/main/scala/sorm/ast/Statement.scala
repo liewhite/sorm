@@ -167,7 +167,7 @@ case class ColumnDef(
   dataType: DataType,
   nullable: Boolean = true,
   autoIncrement: Boolean = false,
-  defaultValue: Option[ValueExpr] = None
+  defaultValue: Option[DefaultValue] = None
 )
 
 /** DROP TABLE 语句 */
@@ -263,3 +263,6 @@ enum DefaultValue:
   // 数据库函数
   case CurrentTimestamp                   // Instant.now() → CURRENT_TIMESTAMP
   case RandomUuid                         // UUID.randomUUID() → gen_random_uuid() / UUID() / ...
+
+  // DB 原始值（从 JDBC metadata 读取，用于比较）
+  case Raw(sql: String)

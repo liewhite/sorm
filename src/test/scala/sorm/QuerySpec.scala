@@ -468,7 +468,7 @@ object QuerySpec extends ZIOSpecDefault {
         Some(List("ID")),
         List.empty
       )
-      val diffs = SchemaDiff.compare(expected, None)
+      val diffs = SchemaDiff.compare(expected, None, H2Dialect)
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.CreateTable]

@@ -195,9 +195,8 @@ object MySQLDialect extends Dialect {
       val dataTypeStr = renderDataType(col.dataType)
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTO_INCREMENT" else ""
-      val defaultStr = col.defaultValue.map { d =>
-        val ds = renderExpr(d)
-        s" DEFAULT ${ds.sql}"
+      val defaultStr = col.defaultValue.map { dv =>
+        s" DEFAULT ${renderDefault(dv)}"
       }.getOrElse("")
       s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
     }
@@ -240,6 +239,7 @@ object MySQLDialect extends Dialect {
     case DefaultValue.BooleanLiteral(b) => if b then "1" else "0"  // MySQL uses 1/0 for boolean
     case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
     case DefaultValue.RandomUuid        => "UUID()"
+    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
   }
 
   // ========== MySQL 特定类型解析 ==========

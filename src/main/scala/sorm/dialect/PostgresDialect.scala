@@ -216,9 +216,8 @@ object PostgresDialect extends Dialect {
         // PostgreSQL uses SERIAL/BIGSERIAL instead of AUTO_INCREMENT
         ""  // Type should already be SERIAL
       else ""
-      val defaultStr = col.defaultValue.map { d =>
-        val ds = renderExpr(d)
-        s" DEFAULT ${ds.sql}"
+      val defaultStr = col.defaultValue.map { dv =>
+        s" DEFAULT ${renderDefault(dv)}"
       }.getOrElse("")
       s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
     }
@@ -261,6 +260,7 @@ object PostgresDialect extends Dialect {
     case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
     case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
     case DefaultValue.RandomUuid        => "gen_random_uuid()"
+    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
   }
 
   // ========== PostgreSQL 特定类型解析 ==========

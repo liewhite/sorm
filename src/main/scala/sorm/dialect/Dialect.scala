@@ -80,6 +80,9 @@ trait Dialect {
   /** 引用标识符 (表名、列名等) */
   def quoteIdentifier(name: String): String
 
+  /** 渲染默认值为 SQL 字符串 */
+  def renderDefault(dv: DefaultValue): String
+
   /** 参数占位符 */
   def paramPlaceholder(index: Int): String = "?"
 
@@ -333,9 +336,8 @@ trait Dialect {
     val dataType = renderDataType(col.dataType)
     val nullable = if col.nullable then "" else " NOT NULL"
     val autoInc = renderAutoIncrement(col.autoIncrement, col.dataType)
-    val default = col.defaultValue.map { v =>
-      val vs = renderExpr(v)
-      s" DEFAULT ${vs.sql}"
+    val default = col.defaultValue.map { dv =>
+      s" DEFAULT ${renderDefault(dv)}"
     }.getOrElse("")
     s"$name $dataType$nullable$autoInc$default"
   }
@@ -393,13 +395,15 @@ trait Dialect {
         val typeName = columnsRs.getString("TYPE_NAME")
         val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
         val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
-        // 默认值设为 None (DB 返回字符串，解析困难)
+        val defaultStr = Option(columnsRs.getString("COLUMN_DEF"))
+        // 将 DB 默认值包装为 DefaultValue.Raw，便于字符串比较
+        val defaultValue = defaultStr.map(s => sorm.ast.DefaultValue.Raw(s))
         columns = columns :+ ColumnDef(
           name = colName,
           dataType = parseDataType(typeName),
           nullable = nullable,
           autoIncrement = autoInc,
-          defaultValue = None
+          defaultValue = defaultValue
         )
       }
       columnsRs.close()

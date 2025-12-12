@@ -3,6 +3,7 @@ package sorm
 import zio.*
 import zio.test.*
 import zio.test.Assertion.*
+import zio.test.TestAspect
 import sorm.codec.{Decoder, Encoder, FieldEncoder}
 import java.sql.{Connection, DriverManager, ResultSet}
 import java.time.{LocalDate, LocalDateTime}
@@ -304,5 +305,5 @@ object CodecSpec extends ZIOSpecDefault {
         )
       }
     )
-  )
+  ) @@ TestAspect.sequential
 }

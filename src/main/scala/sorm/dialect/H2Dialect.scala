@@ -175,9 +175,8 @@ object H2Dialect extends Dialect {
     val columnDefs = stmt.columns.map { col =>
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTO_INCREMENT" else ""
-      val defaultStr = col.defaultValue.map { d =>
-        val ds = renderExpr(d)
-        s" DEFAULT ${ds.sql}"
+      val defaultStr = col.defaultValue.map { dv =>
+        s" DEFAULT ${renderDefault(dv)}"
       }.getOrElse("")
       s"  ${quoteIdentifier(col.name)} ${renderDataType(col.dataType)}$nullStr$autoIncStr$defaultStr"
     }
@@ -220,6 +219,7 @@ object H2Dialect extends Dialect {
     case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
     case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
     case DefaultValue.RandomUuid        => "RANDOM_UUID()"
+    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
   }
 
   // ========== H2 特定类型解析 ==========

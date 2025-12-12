@@ -14,6 +14,7 @@ import sorm.codec.Decoder
 import sorm.dsl.*
 import sorm.schema.{SchemaDiff, TableDef, ColumnDef}
 import sorm.ast.DataType
+import sorm.dialect.H2Dialect
 
 // ========== Test Entities for Migration ==========
 
@@ -272,7 +273,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),
         List.empty
       )
-      val diffs = SchemaDiff.compare(expected, None)
+      val diffs = SchemaDiff.compare(expected, None, H2Dialect)
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.CreateTable]
@@ -295,7 +296,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),
         List.empty
       ))
-      val diffs = SchemaDiff.compare(expected, actual)
+      val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.AddColumn]
@@ -361,7 +362,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),  // Has primary key
         List.empty
       ))
-      val diffs = SchemaDiff.compare(expected, actual)
+      val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
       // Should detect both primary key removal and auto-increment change
       assertTrue(
         diffs.nonEmpty,

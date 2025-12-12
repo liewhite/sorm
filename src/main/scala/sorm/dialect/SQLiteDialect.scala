@@ -219,9 +219,8 @@ object SQLiteDialect extends Dialect {
       val dataTypeStr = renderDataType(col.dataType)
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTOINCREMENT" else ""
-      val defaultStr = col.defaultValue.map { d =>
-        val ds = renderExpr(d)
-        s" DEFAULT ${ds.sql}"
+      val defaultStr = col.defaultValue.map { dv =>
+        s" DEFAULT ${renderDefault(dv)}"
       }.getOrElse("")
       s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
     }
@@ -266,6 +265,7 @@ object SQLiteDialect extends Dialect {
     case DefaultValue.RandomUuid        =>
       // SQLite 不支持原生 UUID 生成，需要用户提供
       throw new UnsupportedOperationException("SQLite does not support UUID generation. Provide value from application.")
+    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
   }
 
   // ========== SQLite 特定类型解析 ==========
