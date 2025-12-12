@@ -281,5 +281,4 @@ object QueryExecutor {
     case null                         => ps.setNull(jdbcIdx, java.sql.Types.NULL)
     case other                        => ps.setObject(jdbcIdx, other)
   }
-  
 }

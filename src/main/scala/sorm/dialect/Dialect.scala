@@ -483,8 +483,8 @@ trait Dialect {
 object Dialect {
   /** 通用的简单类型映射表 (不带参数的类型)
     *
-    * 简化后的 DataType 只有 9 种：
-    * Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Timestamptz, Uuid, Bytea
+    * 简化后的 DataType 共 11 种：
+    * Integer, BigInt, Double, Decimal, Varchar, Text, Boolean, Date, Time, Timestamptz, Uuid, Bytea
     */
   val commonSimpleTypeMap: Map[String, DataType] = Map(
     // Integer types → Integer 或 BigInt
