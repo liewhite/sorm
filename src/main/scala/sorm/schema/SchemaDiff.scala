@@ -18,33 +18,6 @@ sealed trait SchemaDiff {
 
 object SchemaDiff {
 
-  /** 比较默认值字符串是否相等（忽略格式差异）
-    *
-    * 例如 PostgreSQL 返回 "'hello'::character varying"，而 expected 是 "'hello'"
-    * 通过规范化后比较来处理这种差异
-    */
-  private def defaultValuesEqual(expected: Option[String], actual: Option[String]): Boolean = {
-    (expected, actual) match {
-      case (None, None) => true
-      case (Some(e), Some(a)) =>
-        // 规范化：去除空格、转大写、去除类型后缀
-        val normalizedExpected = normalizeDefaultValue(e)
-        val normalizedActual = normalizeDefaultValue(a)
-        normalizedExpected == normalizedActual
-      case _ => false
-    }
-  }
-
-  /** 规范化默认值字符串 */
-  private def normalizeDefaultValue(s: String): String = {
-    var normalized = s.trim.toUpperCase
-    // PostgreSQL 类型后缀: 'value'::type -> 'value'
-    normalized = normalized.replaceAll("::[A-Z\\s]+", "")
-    // 移除括号中的时区信息
-    normalized = normalized.replaceAll("\\([^)]*\\)", "")
-    normalized.trim
-  }
-
   /** Convert schema ColumnDef to AST ColumnDef */
   private def schemaColToAst(col: ColumnDef): AstColumnDef =
     AstColumnDef(
@@ -139,8 +112,12 @@ object SchemaDiff {
       )
   }
 
-  /** Calculate differences between expected and actual schema */
-  def compare(expected: TableDef, actual: Option[TableDef], dialect: Dialect): List[SchemaDiff] = {
+  /** Calculate differences between expected and actual schema
+    *
+    * 比较两个 TableDef 的结构差异，返回需要执行的 DDL 操作列表。
+    * 这是纯逻辑比较，不依赖具体数据库方言。
+    */
+  def compare(expected: TableDef, actual: Option[TableDef]): List[SchemaDiff] = {
     actual match {
       case None =>
         // Table doesn't exist, create it and add indexes
@@ -153,20 +130,17 @@ object SchemaDiff {
 
         // Check for new columns
         val actualColNames = actualTable.columnNames.toSet
-        val expectedColNames = expected.columnNames.toSet
 
         // Columns to add
         expected.columns.filterNot(c => actualColNames.contains(c.name)).foreach { col =>
           diffs = diffs :+ AddColumn(expected.name, col)
         }
 
-        // Columns to alter (type, nullability, or auto-increment changed)
+        // Columns to alter (type, nullability, auto-increment, or defaultValue changed)
         expected.columns.filter(c => actualColNames.contains(c.name)).foreach { expectedCol =>
           actualTable.column(expectedCol.name).foreach { actualCol =>
-            // 默认值比较：渲染为字符串后比较（忽略格式差异）
-            val expectedDefault = expectedCol.defaultValue.map(dialect.renderDefault)
-            val actualDefault = actualCol.defaultValue.map(dialect.renderDefault)
-            val defaultChanged = !defaultValuesEqual(expectedDefault, actualDefault)
+            // 默认值直接比较（DefaultValue 是 enum，支持 ==）
+            val defaultChanged = expectedCol.defaultValue != actualCol.defaultValue
 
             if (expectedCol.dataType != actualCol.dataType ||
                 expectedCol.nullable != actualCol.nullable ||
