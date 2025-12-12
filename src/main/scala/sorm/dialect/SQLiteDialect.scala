@@ -253,6 +253,12 @@ object SQLiteDialect extends Dialect {
     case DataType.Bytea                     => "BLOB"
   }
 
+  /** 渲染自增属性
+    * SQLite 使用 AUTOINCREMENT（一个词，无下划线）
+    */
+  override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String =
+    if autoIncrement then " AUTOINCREMENT" else ""
+
   /** 渲染布尔默认值 */
   def renderBooleanDefault(b: Boolean): String = if b then "1" else "0"  // SQLite uses 1/0 for boolean
 

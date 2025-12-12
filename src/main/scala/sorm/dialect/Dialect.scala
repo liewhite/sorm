@@ -354,15 +354,10 @@ trait Dialect {
     s"$name $dataType$nullable$autoInc$default"
   }
 
-  /** 渲染自增属性 (不同方言有不同语法) */
-  protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String = {
-    if !autoIncrement then ""
-    else name match {
-      case "PostgreSQL" => ""  // PostgreSQL uses SERIAL type
-      case "MySQL" | "H2" | "SQLite" => " AUTO_INCREMENT"
-      case _ => ""
-    }
-  }
+  /** 渲染自增属性 (不同方言有不同语法)
+    * 子类应覆盖此方法提供方言特定的语法
+    */
+  protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String
 
   // ========== Schema 读取 ==========
 

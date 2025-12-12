@@ -250,6 +250,11 @@ object PostgresDialect extends Dialect {
     case DataType.Bytea                     => "BYTEA"
   }
 
+  /** 渲染自增属性
+    * PostgreSQL 使用 SERIAL/BIGSERIAL 类型，不需要额外的自增关键字
+    */
+  override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String = ""
+
   /** 渲染布尔默认值 */
   def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
 

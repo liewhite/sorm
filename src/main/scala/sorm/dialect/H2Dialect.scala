@@ -209,6 +209,10 @@ object H2Dialect extends Dialect {
     case DataType.Bytea                     => "BINARY"
   }
 
+  /** 渲染自增属性 */
+  override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String =
+    if autoIncrement then " AUTO_INCREMENT" else ""
+
   /** 渲染布尔默认值 */
   def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
 
