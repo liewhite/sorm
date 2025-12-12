@@ -496,10 +496,11 @@ object QueryStepMacro {
 
       case _ =>
         // 对于其他类型，使用 Encoder.toParam 来获取 SqlParam
-        term.tpe.asType match {
+        // 使用 widen 避免 singleton 类型（如变量名）导致 Encoder 查找失败
+        term.tpe.widen.asType match {
           case '[t] =>
             val encoder = Expr.summon[sorm.codec.Encoder[t]].getOrElse {
-              report.errorAndAbort(s"No Encoder found for type ${term.tpe.show}")
+              report.errorAndAbort(s"No Encoder found for type ${term.tpe.widen.show}")
             }
             '{ sorm.ast.Literal($encoder.toParam(${ term.asExprOf[t] })) }
         }
@@ -829,10 +830,11 @@ object QueryStepMacro {
       case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.BooleanP(${ Expr(v) })) }
       case _ =>
         // 对于其他类型，使用 Encoder.toParam 来获取 SqlParam
-        term.tpe.asType match {
+        // 使用 widen 避免 singleton 类型（如变量名）导致 Encoder 查找失败
+        term.tpe.widen.asType match {
           case '[t] =>
             val encoder = Expr.summon[sorm.codec.Encoder[t]].getOrElse {
-              report.errorAndAbort(s"No Encoder found for type ${term.tpe.show}")
+              report.errorAndAbort(s"No Encoder found for type ${term.tpe.widen.show}")
             }
             '{ sorm.ast.Literal($encoder.toParam(${ term.asExprOf[t] })) }
         }
