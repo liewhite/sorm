@@ -83,65 +83,6 @@ trait Dialect {
   /** 渲染默认值为 SQL 字符串 */
   def renderDefault(dv: DefaultValue): String
 
-  /** 解析数据库返回的默认值字符串为 DefaultValue
-    *
-    * 将 JDBC metadata 返回的默认值字符串解析为类型化的 DefaultValue。
-    * 这样 SchemaDiff.compare 可以直接比较 DefaultValue，不需要 dialect。
-    *
-    * @param raw 数据库返回的默认值字符串
-    * @return 类型化的 DefaultValue
-    */
-  def parseDefaultValue(raw: String): DefaultValue = {
-    val normalized = raw.trim.toUpperCase
-    // 去除 PostgreSQL 类型后缀: 'value'::type -> 'value'
-    val withoutTypeCast = raw.trim.replaceAll("::.*$", "")
-
-    // 检查函数/关键字
-    if (normalized.contains("CURRENT_TIMESTAMP") ||
-        normalized.contains("NOW()") ||
-        normalized == "CURRENT_TIMESTAMP()") {
-      DefaultValue.CurrentTimestamp
-    }
-    else if (normalized.contains("GEN_RANDOM_UUID") ||
-             normalized.contains("RANDOM_UUID") ||
-             normalized == "UUID()") {
-      DefaultValue.RandomUuid
-    }
-    // 布尔值
-    else if (normalized == "TRUE" || normalized == "1" || normalized == "'T'" || normalized == "B'1'") {
-      DefaultValue.BooleanLiteral(true)
-    }
-    else if (normalized == "FALSE" || normalized == "0" || normalized == "'F'" || normalized == "B'0'") {
-      DefaultValue.BooleanLiteral(false)
-    }
-    // 字符串字面量 'xxx'
-    else if (withoutTypeCast.startsWith("'") && withoutTypeCast.endsWith("'")) {
-      val content = withoutTypeCast.substring(1, withoutTypeCast.length - 1).replace("''", "'")
-      DefaultValue.StringLiteral(content)
-    }
-    // 数字字面量
-    else if (normalized.matches("-?\\d+")) {
-      val num = raw.trim.toLong
-      if (num >= Int.MinValue && num <= Int.MaxValue) {
-        DefaultValue.IntLiteral(num.toInt)
-      } else {
-        DefaultValue.LongLiteral(num)
-      }
-    }
-    else if (normalized.matches("-?\\d+\\.\\d+")) {
-      val d = BigDecimal(raw.trim)
-      if (d.scale == 0) {
-        DefaultValue.DoubleLiteral(d.toDouble)
-      } else {
-        DefaultValue.DecimalLiteral(d)
-      }
-    }
-    // 无法解析，保留为 Raw
-    else {
-      DefaultValue.Raw(raw)
-    }
-  }
-
   /** 参数占位符 */
   def paramPlaceholder(index: Int): String = "?"
 
@@ -455,8 +396,8 @@ trait Dialect {
         val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
         val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
         val defaultStr = Option(columnsRs.getString("COLUMN_DEF"))
-        // 解析为类型化的 DefaultValue，便于直接比较
-        val defaultValue = defaultStr.map(parseDefaultValue)
+        // 保存原始字符串，比较时渲染 expected 为字符串后规范化比较
+        val defaultValue = defaultStr.map(s => sorm.ast.DefaultValue.Raw(s))
         columns = columns :+ ColumnDef(
           name = colName,
           dataType = parseDataType(typeName),
