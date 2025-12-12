@@ -486,12 +486,8 @@ object QueryStepMacro {
       case quotes.reflect.Literal(StringConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.StringP(${ Expr(v) })) }
       case quotes.reflect.Literal(BooleanConstant(v)) => '{ sorm.ast.Literal(sorm.ast.SqlParam.BooleanP(${ Expr(v) })) }
 
-      // LocalDate.now() -> CURRENT_DATE
-      case Apply(Select(localDateObj, "now"), Nil) if isLocalDateObject(localDateObj.show) =>
-        '{ FunctionCall("CURRENT_DATE", Nil) }
-
-      // LocalDateTime.now() -> CURRENT_TIMESTAMP
-      case Apply(Select(localDateTimeObj, "now"), Nil) if isLocalDateTimeObject(localDateTimeObj.show) =>
+      // Instant.now() -> CURRENT_TIMESTAMP
+      case Apply(Select(instantObj, "now"), Nil) if isInstantObject(instantObj.show) =>
         '{ FunctionCall("CURRENT_TIMESTAMP", Nil) }
 
       case _ =>
@@ -507,12 +503,8 @@ object QueryStepMacro {
     }
   }
 
-  private def isLocalDateObject(objName: String): Boolean = {
-    objName.contains("LocalDate") && !objName.contains("LocalDateTime")
-  }
-
-  private def isLocalDateTimeObject(objName: String): Boolean = {
-    objName.contains("LocalDateTime")
+  private def isInstantObject(objName: String): Boolean = {
+    objName.contains("Instant")
   }
 
   /** Parse projection and return field names */

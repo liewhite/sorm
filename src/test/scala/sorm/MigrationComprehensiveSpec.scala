@@ -49,13 +49,10 @@ case class MigCompTypesEntity(
   @column("OPTIONAL_VAL") optionalVal: Option[String]
 ) derives Decoder
 
-/** Entity with date/time types */
+/** Entity with timestamp type (只支持带时区的时间类型) */
 @table("MIG_COMP_DATETIME")
 case class MigCompDateTimeEntity(
   @pk @autoIncrement @column("ID") id: Long,
-  @column("DATE_VAL") dateVal: java.time.LocalDate,
-  @column("TIME_VAL") timeVal: java.time.LocalTime,
-  @column("TIMESTAMP_VAL") timestampVal: java.time.LocalDateTime,
   @column("INSTANT_VAL") instantVal: java.time.Instant
 ) derives Decoder
 
@@ -274,25 +271,18 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
         }
       },
 
-      test("maps date/time types correctly") {
+      test("maps timestamp type correctly") {
+        // 只支持 Timestamptz（带时区的时间戳）
         val ddl = query.createTableDDL[MigCompDateTimeEntity]
         val upperDdl = ddl.toUpperCase
         dialectName match {
           case "SQLite" =>
-            // SQLite stores date/time as TEXT
-            assertTrue(upperDdl.contains("TEXT") || upperDdl.contains("INTEGER"))
+            // SQLite stores timestamp as TEXT
+            assertTrue(upperDdl.contains("TEXT"))
           case "MySQL" =>
-            assertTrue(
-              upperDdl.contains("DATE"),
-              upperDdl.contains("TIME"),
-              upperDdl.contains("TIMESTAMP") || upperDdl.contains("DATETIME")
-            )
+            assertTrue(upperDdl.contains("TIMESTAMP"))
           case _ =>
-            assertTrue(
-              upperDdl.contains("DATE"),
-              upperDdl.contains("TIME"),
-              upperDdl.contains("TIMESTAMP")
-            )
+            assertTrue(upperDdl.contains("TIMESTAMP"))
         }
       },
 
@@ -573,9 +563,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
         } yield assertTrue(
           result.success,
           schema.isDefined,
-          schema.get.columnNames.map(_.toUpperCase).contains("DATE_VAL"),
-          schema.get.columnNames.map(_.toUpperCase).contains("TIME_VAL"),
-          schema.get.columnNames.map(_.toUpperCase).contains("TIMESTAMP_VAL")
+          schema.get.columnNames.map(_.toUpperCase).contains("INSTANT_VAL")
         )
       },
 

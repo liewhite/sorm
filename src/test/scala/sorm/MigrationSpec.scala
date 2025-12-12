@@ -61,9 +61,7 @@ case class VariousTypesEntity(
   @column("BOOL_VAL") boolVal: Boolean,
   @column("STRING_VAL") stringVal: String,
   @column("OPTIONAL_VAL") optionalVal: Option[String],
-  @column("DATE_VAL") dateVal: java.time.LocalDate,
-  @column("TIME_VAL") timeVal: java.time.LocalTime,
-  @column("TIMESTAMP_VAL") timestampVal: java.time.LocalDateTime,
+  @column("TIMESTAMP_VAL") timestampVal: java.time.Instant,  // 只支持带时区的时间类型
   @column("UUID_VAL") uuidVal: java.util.UUID,
   @column("BLOB_VAL") blobVal: Array[Byte]
 ) derives Decoder

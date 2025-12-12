@@ -45,7 +45,7 @@ case class Article(
   @column("TITLE") title: String,
   @column("CONTENT") content: Option[String],
   @column("VIEWS") views: Int,
-  @column("CREATED_AT") createdAt: java.time.LocalDateTime
+  @column("CREATED_AT") createdAt: java.time.Instant
 ) derives Decoder
 
 // Test entity for JOIN tests
@@ -1368,27 +1368,27 @@ object QuerySpec extends ZIOSpecDefault {
 
     // ========== Date/Time Function Tests ==========
 
-    test("filter with LocalDateTime.now should work with isAfter") {
+    test("filter with Instant.now should work with isAfter") {
       for {
         _ <- initDb
         // Insert article with times relative to now
-        now = java.time.LocalDateTime.now()
-        pastTime = now.minusHours(2)
+        now = java.time.Instant.now()
+        pastTime = now.minusSeconds(7200)  // 2 hours ago
         _ <- query[Article].insert(Article(0, "Old", None, 0, pastTime)).execute
         // Query articles created after now (should return empty)
         results <- query[Article]
-          .filter(a => a.createdAt.isAfter(java.time.LocalDateTime.now()))
+          .filter(a => a.createdAt.isAfter(java.time.Instant.now()))
           .execute
       } yield assertTrue(
         results.isEmpty  // pastTime is before now
       )
     },
 
-    test("filter with LocalDateTime.now and isAfter should generate CURRENT_TIMESTAMP") {
+    test("filter with Instant.now and isAfter should generate CURRENT_TIMESTAMP") {
       for {
         _ <- initDb
         q = query[Article]
-          .filter(a => a.createdAt.isAfter(java.time.LocalDateTime.now()))
+          .filter(a => a.createdAt.isAfter(java.time.Instant.now()))
         sql = q.sql
       } yield assertTrue(
         sql.contains("CURRENT_TIMESTAMP"),
