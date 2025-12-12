@@ -515,6 +515,10 @@ object Dialect {
     "TEXT" -> DataType.Text,
     "CLOB" -> DataType.Text,
 
+    // Date and Time
+    "DATE" -> DataType.Date,
+    "TIME" -> DataType.Time,
+
     // Timestamp with timezone
     "TIMESTAMPTZ" -> DataType.Timestamptz,
     "TIMESTAMP WITH TIME ZONE" -> DataType.Timestamptz,

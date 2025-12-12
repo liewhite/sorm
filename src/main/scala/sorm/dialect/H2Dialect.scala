@@ -202,6 +202,8 @@ object H2Dialect extends Dialect {
     case DataType.Varchar(length)           => s"VARCHAR($length)"
     case DataType.Text                      => "CLOB"
     case DataType.Boolean                   => "BOOLEAN"
+    case DataType.Date                      => "DATE"
+    case DataType.Time                      => "TIME"
     case DataType.Timestamptz               => "TIMESTAMP WITH TIME ZONE"
     case DataType.Uuid                      => "UUID"
     case DataType.Bytea                     => "BINARY"

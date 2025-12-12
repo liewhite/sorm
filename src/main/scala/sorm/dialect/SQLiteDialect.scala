@@ -246,7 +246,9 @@ object SQLiteDialect extends Dialect {
     case DataType.Varchar(length)           => "TEXT"
     case DataType.Text                      => "TEXT"
     case DataType.Boolean                   => "INTEGER"  // SQLite uses 0/1 for boolean
-    case DataType.Timestamptz               => "TEXT"     // SQLite stores dates as TEXT
+    case DataType.Date                      => "TEXT"     // SQLite stores dates as TEXT
+    case DataType.Time                      => "TEXT"     // SQLite stores times as TEXT
+    case DataType.Timestamptz               => "TEXT"     // SQLite stores timestamps as TEXT
     case DataType.Uuid                      => "TEXT"
     case DataType.Bytea                     => "BLOB"
   }

@@ -237,6 +237,8 @@ enum DataType:
   case Boolean
 
   // 时间
+  case Date                               // LocalDate → DATE
+  case Time                               // LocalTime → TIME
   case Timestamptz                        // Instant/OffsetDateTime → TIMESTAMP WITH TIME ZONE
 
   // 特殊

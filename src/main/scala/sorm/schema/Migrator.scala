@@ -223,9 +223,9 @@ object SchemaMacro {
     else if tpe =:= TypeRepr.of[java.math.BigDecimal] then '{ DataType.Decimal(DataType.DefaultDecimalPrecision, DataType.DefaultDecimalScale) }
     else if tpe =:= TypeRepr.of[BigInt] then '{ DataType.Decimal(38, 0) }
     else if tpe =:= TypeRepr.of[java.math.BigInteger] then '{ DataType.Decimal(38, 0) }
-    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Timestamptz }     // 简化：统一到 Timestamptz
-    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Timestamptz }     // 简化：统一到 Timestamptz
-    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamptz } // 简化：统一到 Timestamptz
+    else if tpe =:= TypeRepr.of[java.time.LocalDate] then '{ DataType.Date }
+    else if tpe =:= TypeRepr.of[java.time.LocalTime] then '{ DataType.Time }
+    else if tpe =:= TypeRepr.of[java.time.LocalDateTime] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.time.Instant] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.time.OffsetDateTime] then '{ DataType.Timestamptz }
     else if tpe =:= TypeRepr.of[java.time.ZonedDateTime] then '{ DataType.Timestamptz }
