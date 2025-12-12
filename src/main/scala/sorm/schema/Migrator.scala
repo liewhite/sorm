@@ -2,7 +2,7 @@ package sorm.schema
 
 import scala.quoted.*
 import sorm.dialect.Dialect
-import sorm.ast.{DataType, DefaultValue}
+import sorm.ast.DataType
 import zio.*
 import javax.sql.DataSource
 import java.sql.SQLException
@@ -14,7 +14,7 @@ object SchemaMacro {
   def migrateImpl[T <: Product: Type](dialectExpr: Expr[Dialect])(using Quotes): Expr[ZIO[DataSource, SQLException, MigrationResult]] = {
     import quotes.reflect.*
 
-    val tableDef = buildTableDefExpr[T]
+    val tableDef = buildTableDefExpr[T](dialectExpr)
 
     '{
       val dialect = $dialectExpr
@@ -26,7 +26,7 @@ object SchemaMacro {
   def previewImpl[T <: Product: Type](dialectExpr: Expr[Dialect])(using Quotes): Expr[List[String]] = {
     import quotes.reflect.*
 
-    val tableDefExpr = buildTableDefExpr[T]
+    val tableDefExpr = buildTableDefExpr[T](dialectExpr)
 
     '{
       val dialect = $dialectExpr
@@ -38,7 +38,7 @@ object SchemaMacro {
   def createTableDDLImpl[T <: Product: Type](dialectExpr: Expr[Dialect])(using Quotes): Expr[String] = {
     import quotes.reflect.*
 
-    val tableDefExpr = buildTableDefExpr[T]
+    val tableDefExpr = buildTableDefExpr[T](dialectExpr)
 
     '{
       val dialect = $dialectExpr
@@ -47,7 +47,7 @@ object SchemaMacro {
     }
   }
 
-  private def buildTableDefExpr[T <: Product: Type](using Quotes): Expr[TableDef] = {
+  private def buildTableDefExpr[T <: Product: Type](dialectExpr: Expr[Dialect])(using Quotes): Expr[TableDef] = {
     import quotes.reflect.*
 
     val sym = TypeRepr.of[T].typeSymbol
@@ -56,7 +56,7 @@ object SchemaMacro {
       report.errorAndAbort(s"${sym.name} must be a case class")
 
     val tableName = extractTableName(sym)
-    val columnDefs = extractColumnDefs[T](sym)
+    val columnDefs = extractColumnDefs[T](sym, dialectExpr)
     val primaryKey = extractPrimaryKey[T](sym)
     val indexes = extractIndexes[T](sym)
 
@@ -79,7 +79,10 @@ object SchemaMacro {
     }.getOrElse(toSnakeCase(sym.name))
   }
 
-  private def extractColumnDefs[T: Type](using Quotes)(sym: quotes.reflect.Symbol): List[Expr[ColumnDef]] = {
+  private def extractColumnDefs[T: Type](using Quotes)(
+    sym: quotes.reflect.Symbol,
+    dialectExpr: Expr[Dialect]
+  ): List[Expr[ColumnDef]] = {
     import quotes.reflect.*
 
     val constructorParams = sym.primaryConstructor.paramSymss.flatten
@@ -124,8 +127,8 @@ object SchemaMacro {
       // 根据注解和类型确定 DataType
       val dataTypeExpr = scalaTypeToDataType(innerType, annotations)
 
-      // 提取默认值
-      val defaultValueExpr = extractDefaultValue(sym, idx, innerType)
+      // 提取默认值并直接渲染为字符串（运行时通过 dialect）
+      val defaultValueExpr = extractDefaultValue(sym, idx, innerType, dialectExpr)
 
       '{
         ColumnDef(
@@ -254,7 +257,7 @@ object SchemaMacro {
     }
   }
 
-  /** 提取默认值
+  /** 提取默认值并直接渲染为字符串
     *
     * 识别的模式：
     * - 字面量: "text", 123, true
@@ -265,8 +268,9 @@ object SchemaMacro {
   private def extractDefaultValue(using Quotes)(
     classSym: quotes.reflect.Symbol,
     paramIdx: Int,
-    paramType: quotes.reflect.TypeRepr
-  ): Expr[Option[DefaultValue]] = {
+    paramType: quotes.reflect.TypeRepr,
+    dialectExpr: Expr[Dialect]
+  ): Expr[Option[String]] = {
     import quotes.reflect.*
 
     // 查找默认值方法
@@ -282,39 +286,42 @@ object SchemaMacro {
         val methodTree = method.tree
         methodTree match {
           case DefDef(_, _, _, Some(rhs)) =>
-            analyzeDefaultExpr(rhs, paramType)
+            analyzeDefaultExpr(rhs, paramType, dialectExpr)
           case _ =>
             '{ None }
         }
     }
   }
 
-  /** 分析默认值表达式 */
+  /** 分析默认值表达式，直接渲染为 SQL 字符串 */
   private def analyzeDefaultExpr(using Quotes)(
     expr: quotes.reflect.Term,
-    paramType: quotes.reflect.TypeRepr
-  ): Expr[Option[DefaultValue]] = {
+    paramType: quotes.reflect.TypeRepr,
+    dialectExpr: Expr[Dialect]
+  ): Expr[Option[String]] = {
     import quotes.reflect.*
 
     expr match {
-      // 字面量
+      // 字符串字面量 -> 使用 dialect.renderStringDefault
       case Literal(StringConstant(s)) =>
-        '{ Some(DefaultValue.StringLiteral(${ Expr(s) })) }
+        '{ Some($dialectExpr.renderStringDefault(${ Expr(s) })) }
 
+      // 数值字面量 -> 直接 toString
       case Literal(IntConstant(i)) =>
-        '{ Some(DefaultValue.IntLiteral(${ Expr(i) })) }
+        '{ Some(${ Expr(i.toString) }) }
 
       case Literal(LongConstant(l)) =>
-        '{ Some(DefaultValue.LongLiteral(${ Expr(l) })) }
+        '{ Some(${ Expr(l.toString) }) }
 
       case Literal(DoubleConstant(d)) =>
-        '{ Some(DefaultValue.DoubleLiteral(${ Expr(d) })) }
+        '{ Some(${ Expr(d.toString) }) }
 
       case Literal(FloatConstant(f)) =>
-        '{ Some(DefaultValue.DoubleLiteral(${ Expr(f.toDouble) })) }
+        '{ Some(${ Expr(f.toDouble.toString) }) }
 
+      // 布尔字面量 -> 使用 dialect.renderBooleanDefault
       case Literal(BooleanConstant(b)) =>
-        '{ Some(DefaultValue.BooleanLiteral(${ Expr(b) })) }
+        '{ Some($dialectExpr.renderBooleanDefault(${ Expr(b) })) }
 
       // Instant.now() 或 OffsetDateTime.now() 或 ZonedDateTime.now() 或 LocalDateTime.now()
       case Apply(Select(qualifier, "now"), Nil) =>
@@ -323,7 +330,7 @@ object SchemaMacro {
            qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
            qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
            qualType.typeSymbol.fullName.contains("LocalDateTime") then
-          '{ Some(DefaultValue.CurrentTimestamp) }
+          '{ Some($dialectExpr.currentTimestampDefault) }
         else
           '{ None }
 
@@ -334,7 +341,7 @@ object SchemaMacro {
            qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
            qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
            qualType.typeSymbol.fullName.contains("LocalDateTime") then
-          '{ Some(DefaultValue.CurrentTimestamp) }
+          '{ Some($dialectExpr.currentTimestampDefault) }
         else
           '{ None }
 
@@ -342,7 +349,7 @@ object SchemaMacro {
       case Apply(Select(qualifier, "randomUUID"), Nil) =>
         val qualType = qualifier.tpe.widen
         if qualType.typeSymbol.fullName.contains("UUID") then
-          '{ Some(DefaultValue.RandomUuid) }
+          '{ Some($dialectExpr.randomUuidDefault) }
         else
           '{ None }
 

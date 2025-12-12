@@ -273,7 +273,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),
         List.empty
       )
-      val diffs = SchemaDiff.compare(expected, None, H2Dialect)
+      val diffs = SchemaDiff.compare(expected, None)
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.CreateTable]
@@ -296,7 +296,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),
         List.empty
       ))
-      val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+      val diffs = SchemaDiff.compare(expected, actual)
       assertTrue(
         diffs.length == 1,
         diffs.head.isInstanceOf[SchemaDiff.AddColumn]
@@ -362,7 +362,7 @@ object MigrationSpec extends ZIOSpecDefault {
         Some(List("ID")),  // Has primary key
         List.empty
       ))
-      val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+      val diffs = SchemaDiff.compare(expected, actual)
       // Should detect both primary key removal and auto-increment change
       assertTrue(
         diffs.nonEmpty,

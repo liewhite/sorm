@@ -20,8 +20,8 @@ object SchemaDiff {
 
   /** 比较默认值是否相等（规范化后比较）
     *
-    * Expected 的 DefaultValue 渲染为字符串，Actual 是 Raw 字符串。
-    * 需要规范化处理不同数据库的格式差异，如：
+    * 两个 defaultValue 都是已渲染的 SQL 字符串，规范化后比较。
+    * 需要处理不同数据库的格式差异，如：
     * - PostgreSQL: 'hello'::character varying → 'hello'
     * - 函数调用的大小写差异
     */
@@ -51,7 +51,7 @@ object SchemaDiff {
       dataType = col.dataType,
       nullable = col.nullable,
       autoIncrement = col.autoIncrement,
-      defaultValue = col.defaultValue  // 现在直接使用 DefaultValue
+      defaultValue = col.defaultValue  // 都是已渲染的 SQL 字符串
     )
 
   /** Create a new table */
@@ -143,15 +143,14 @@ object SchemaDiff {
     * 比较两个 TableDef 的结构差异，返回需要执行的 DDL 操作列表。
     *
     * 设计说明：
-    * - Expected schema: 类型化的 DefaultValue（从宏提取，如 CurrentTimestamp）
-    * - Actual schema: 原始字符串 DefaultValue.Raw（从数据库读取）
-    * - 比较时：将 expected 渲染为字符串，规范化后与 actual 比较
+    * - Expected schema: defaultValue 已在宏生成时用 dialect 渲染为 SQL 字符串
+    * - Actual schema: defaultValue 是数据库返回的原始字符串
+    * - 比较时: 直接比较字符串（规范化后）
     *
     * @param expected 预期的表定义（从代码生成）
     * @param actual 实际的表定义（从数据库读取），None 表示表不存在
-    * @param dialect 数据库方言，用于渲染 expected 的默认值
     */
-  def compare(expected: TableDef, actual: Option[TableDef], dialect: Dialect): List[SchemaDiff] = {
+  def compare(expected: TableDef, actual: Option[TableDef]): List[SchemaDiff] = {
     actual match {
       case None =>
         // Table doesn't exist, create it and add indexes
@@ -173,10 +172,8 @@ object SchemaDiff {
         // Columns to alter (type, nullability, auto-increment, or defaultValue changed)
         expected.columns.filter(c => actualColNames.contains(c.name)).foreach { expectedCol =>
           actualTable.column(expectedCol.name).foreach { actualCol =>
-            // 默认值比较：渲染为字符串后规范化比较
-            val expectedDefault = expectedCol.defaultValue.map(dialect.renderDefault)
-            val actualDefault = actualCol.defaultValue.map(dialect.renderDefault)
-            val defaultChanged = !defaultValuesEqual(expectedDefault, actualDefault)
+            // 默认值比较：直接比较字符串（规范化后）
+            val defaultChanged = !defaultValuesEqual(expectedCol.defaultValue, actualCol.defaultValue)
 
             if (expectedCol.dataType != actualCol.dataType ||
                 expectedCol.nullable != actualCol.nullable ||

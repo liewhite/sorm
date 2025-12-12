@@ -175,9 +175,7 @@ object H2Dialect extends Dialect {
     val columnDefs = stmt.columns.map { col =>
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTO_INCREMENT" else ""
-      val defaultStr = col.defaultValue.map { dv =>
-        s" DEFAULT ${renderDefault(dv)}"
-      }.getOrElse("")
+      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
       s"  ${quoteIdentifier(col.name)} ${renderDataType(col.dataType)}$nullStr$autoIncStr$defaultStr"
     }
     sb.append(columnDefs.mkString(",\n"))
@@ -209,18 +207,11 @@ object H2Dialect extends Dialect {
     case DataType.Bytea                     => "BINARY"
   }
 
-  /** 渲染默认值 */
-  def renderDefault(dv: DefaultValue): String = dv match {
-    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
-    case DefaultValue.IntLiteral(i)     => i.toString
-    case DefaultValue.LongLiteral(l)    => l.toString
-    case DefaultValue.DoubleLiteral(d)  => d.toString
-    case DefaultValue.DecimalLiteral(d) => d.toString
-    case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
-    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
-    case DefaultValue.RandomUuid        => "RANDOM_UUID()"
-    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
-  }
+  /** 渲染布尔默认值 */
+  def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
+
+  /** 随机 UUID 函数 */
+  def randomUuidDefault: String = "RANDOM_UUID()"
 
   // ========== H2 特定类型解析 ==========
 

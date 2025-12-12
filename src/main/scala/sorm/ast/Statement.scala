@@ -161,13 +161,16 @@ case class CreateTableStmt(
   ifNotExists: Boolean = false
 ) extends Statement
 
-/** 列定义 */
+/** 列定义
+  *
+  * defaultValue 存储的是已渲染的 SQL 字符串（如 "CURRENT_TIMESTAMP", "'hello'"）。
+  */
 case class ColumnDef(
   name: String,
   dataType: DataType,
   nullable: Boolean = true,
   autoIncrement: Boolean = false,
-  defaultValue: Option[DefaultValue] = None
+  defaultValue: Option[String] = None
 )
 
 /** DROP TABLE 语句 */
@@ -248,21 +251,3 @@ object DataType:
   /** 默认 Decimal 小数位 */
   val DefaultDecimalScale: Int = 8
 
-// ========== 默认值 ==========
-
-/** 列默认值 (类型化，便于各方言精确渲染) */
-enum DefaultValue:
-  // 类型化字面量
-  case StringLiteral(value: String)
-  case IntLiteral(value: Int)
-  case LongLiteral(value: Long)
-  case DoubleLiteral(value: Double)
-  case DecimalLiteral(value: BigDecimal)
-  case BooleanLiteral(value: Boolean)
-
-  // 数据库函数
-  case CurrentTimestamp                   // Instant.now() → CURRENT_TIMESTAMP
-  case RandomUuid                         // UUID.randomUUID() → gen_random_uuid() / UUID() / ...
-
-  // DB 原始值（从 JDBC metadata 读取，用于比较）
-  case Raw(sql: String)

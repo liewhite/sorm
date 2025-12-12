@@ -957,7 +957,7 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
         operation = AddColumnOp(ColumnDef(
           name = "status",
           dataType = DataType.Varchar(50),
-          defaultValue = Some(DefaultValue.StringLiteral("active"))
+          defaultValue = Some("'active'")
         ))
       )
       val rendered = dialect.renderAlterTable(stmt)

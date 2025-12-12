@@ -623,7 +623,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           Some(List("ID")),
           List.empty
         )
-        val diffs = SchemaDiff.compare(expected, None, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, None)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists(_.isInstanceOf[SchemaDiff.CreateTable])
@@ -646,7 +646,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           Some(List("ID")),
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -669,7 +669,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           None,
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -692,7 +692,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           None,
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -715,7 +715,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           Some(List("ID")),
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -738,7 +738,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           None,
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -761,7 +761,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           None,  // no PK
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists {
@@ -784,7 +784,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           Some(List("ID")),  // has PK
           List.empty
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(
           diffs.nonEmpty,
           diffs.exists(_.isInstanceOf[SchemaDiff.DropPrimaryKey])
@@ -801,7 +801,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           Some(List("ID")),
           List(IndexDef("idx_name", List("NAME"), false))
         )
-        val diffs = SchemaDiff.compare(tableDef, Some(tableDef), H2Dialect)
+        val diffs = SchemaDiff.compare(tableDef, Some(tableDef))
         assertTrue(diffs.isEmpty)
       },
 
@@ -818,7 +818,7 @@ object MigrationComprehensiveSpec extends ZIOSpecDefault {
           None,
           List(IndexDef("IDX_ID", List("ID"), false))  // Same index, different case
         ))
-        val diffs = SchemaDiff.compare(expected, actual, H2Dialect)
+        val diffs = SchemaDiff.compare(expected, actual)
         assertTrue(diffs.isEmpty)  // Should detect as same index
       }
     )

@@ -216,9 +216,7 @@ object PostgresDialect extends Dialect {
         // PostgreSQL uses SERIAL/BIGSERIAL instead of AUTO_INCREMENT
         ""  // Type should already be SERIAL
       else ""
-      val defaultStr = col.defaultValue.map { dv =>
-        s" DEFAULT ${renderDefault(dv)}"
-      }.getOrElse("")
+      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
       s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
     }
     sb.append(columnDefs.mkString(",\n"))
@@ -250,18 +248,11 @@ object PostgresDialect extends Dialect {
     case DataType.Bytea                     => "BYTEA"
   }
 
-  /** 渲染默认值 */
-  def renderDefault(dv: DefaultValue): String = dv match {
-    case DefaultValue.StringLiteral(s)  => s"'${s.replace("'", "''")}'"
-    case DefaultValue.IntLiteral(i)     => i.toString
-    case DefaultValue.LongLiteral(l)    => l.toString
-    case DefaultValue.DoubleLiteral(d)  => d.toString
-    case DefaultValue.DecimalLiteral(d) => d.toString
-    case DefaultValue.BooleanLiteral(b) => if b then "TRUE" else "FALSE"
-    case DefaultValue.CurrentTimestamp  => "CURRENT_TIMESTAMP"
-    case DefaultValue.RandomUuid        => "gen_random_uuid()"
-    case DefaultValue.Raw(sql)          => sql  // DB 原始值，直接返回
-  }
+  /** 渲染布尔默认值 */
+  def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
+
+  /** 随机 UUID 函数 */
+  def randomUuidDefault: String = "gen_random_uuid()"
 
   // ========== PostgreSQL 特定类型解析 ==========
 

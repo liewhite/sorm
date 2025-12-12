@@ -58,7 +58,7 @@ private[sorm] object SchemaOps {
   def executeMigration(dialect: Dialect, expected: TableDef): ZIO[DataSource, SQLException, MigrationResult] = {
     for {
       actual <- readTableSchema(dialect, expected.name)
-      diffs = SchemaDiff.compare(expected, actual, dialect)
+      diffs = SchemaDiff.compare(expected, actual)
       // Convert SchemaDiff to AST Statement, then render via Dialect
       ddls = diffs.map(diff => dialect.render(diff.toStatement).sql)
       result <- if ddls.isEmpty then

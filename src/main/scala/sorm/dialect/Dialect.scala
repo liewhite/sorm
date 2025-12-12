@@ -80,8 +80,19 @@ trait Dialect {
   /** 引用标识符 (表名、列名等) */
   def quoteIdentifier(name: String): String
 
-  /** 渲染默认值为 SQL 字符串 */
-  def renderDefault(dv: DefaultValue): String
+  // ========== 默认值渲染方法 ==========
+
+  /** 渲染字符串默认值（需要转义单引号） */
+  def renderStringDefault(s: String): String = s"'${s.replace("'", "''")}'"
+
+  /** 渲染布尔默认值（不同方言有不同表示） */
+  def renderBooleanDefault(b: Boolean): String
+
+  /** 当前时间戳函数名 */
+  def currentTimestampDefault: String = "CURRENT_TIMESTAMP"
+
+  /** 随机 UUID 函数名 */
+  def randomUuidDefault: String
 
   /** 参数占位符 */
   def paramPlaceholder(index: Int): String = "?"
@@ -330,15 +341,16 @@ trait Dialect {
     throw new IllegalArgumentException(s"Unknown SQL type: '$normalized' in dialect $name")
   }
 
-  /** 渲染列定义 (用于CREATE TABLE和ALTER TABLE) */
+  /** 渲染列定义 (用于CREATE TABLE和ALTER TABLE)
+    *
+    * defaultValue 已经是渲染后的 SQL 字符串（如 "CURRENT_TIMESTAMP", "'hello'"）
+    */
   protected def renderColumnDef(col: ColumnDef): String = {
     val name = quoteIdentifier(col.name)
     val dataType = renderDataType(col.dataType)
     val nullable = if col.nullable then "" else " NOT NULL"
     val autoInc = renderAutoIncrement(col.autoIncrement, col.dataType)
-    val default = col.defaultValue.map { dv =>
-      s" DEFAULT ${renderDefault(dv)}"
-    }.getOrElse("")
+    val default = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
     s"$name $dataType$nullable$autoInc$default"
   }
 
@@ -362,7 +374,7 @@ trait Dialect {
   /** 从数据库读取表 schema
     *
     * 默认实现使用 JDBC DatabaseMetaData
-    * 注意：defaultValue 会设为 None (因为 DB 返回字符串难以解析回 DefaultValue enum)
+    * 注意：defaultValue 直接存储数据库返回的字符串
     *
     * @param conn JDBC 连接
     * @param tableName 表名
@@ -395,9 +407,8 @@ trait Dialect {
         val typeName = columnsRs.getString("TYPE_NAME")
         val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
         val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
-        val defaultStr = Option(columnsRs.getString("COLUMN_DEF"))
-        // 保存原始字符串，比较时渲染 expected 为字符串后规范化比较
-        val defaultValue = defaultStr.map(s => sorm.ast.DefaultValue.Raw(s))
+        // 直接存储数据库返回的默认值字符串
+        val defaultValue = Option(columnsRs.getString("COLUMN_DEF"))
         columns = columns :+ ColumnDef(
           name = colName,
           dataType = parseDataType(typeName),
