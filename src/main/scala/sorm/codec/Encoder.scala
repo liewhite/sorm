@@ -78,7 +78,7 @@ object Encoder {
 
   given Encoder[LocalTime] = (ps, i, v) =>
     if v == null then ps.setNull(i, Types.TIME)
-    else ps.setObject(i, v)
+    else ps.setTime(i, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒，MySQL TIME 不支持
 
   given Encoder[Instant] with {
     def encode(ps: PreparedStatement, index: Int, value: Instant): Unit =

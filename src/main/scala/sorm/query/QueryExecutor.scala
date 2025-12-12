@@ -273,7 +273,7 @@ object QueryExecutor {
     case v: java.math.BigDecimal      => ps.setBigDecimal(jdbcIdx, v)
     case v: java.time.LocalDate       => ps.setObject(jdbcIdx, v)
     case v: java.time.LocalDateTime   => ps.setObject(jdbcIdx, v)
-    case v: java.time.LocalTime       => ps.setObject(jdbcIdx, v)
+    case v: java.time.LocalTime       => ps.setTime(jdbcIdx, java.sql.Time.valueOf(v.withNano(0)))  // 截断纳秒
     case v: java.time.Instant         => ps.setTimestamp(jdbcIdx, java.sql.Timestamp.from(v))
     case v: java.time.OffsetDateTime  => ps.setObject(jdbcIdx, v)
     case v: java.util.UUID            => ps.setString(jdbcIdx, v.toString)
