@@ -400,13 +400,25 @@ trait Dialect {
       while (columnsRs.next()) {
         val colName = columnsRs.getString("COLUMN_NAME")
         val typeName = columnsRs.getString("TYPE_NAME")
+        val columnSize = columnsRs.getInt("COLUMN_SIZE")
+        val decimalDigits = columnsRs.getInt("DECIMAL_DIGITS")
         val nullable = columnsRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
         val autoInc = columnsRs.getString("IS_AUTOINCREMENT") == "YES"
         // 直接存储数据库返回的默认值字符串
         val defaultValue = Option(columnsRs.getString("COLUMN_DEF"))
+
+        // 解析数据类型，对于 DECIMAL/NUMERIC 使用 JDBC 提供的精度信息
+        val dataType = {
+          val normalized = typeName.toUpperCase.trim
+          if normalized == "DECIMAL" || normalized == "NUMERIC" then
+            DataType.Decimal(columnSize, decimalDigits)
+          else
+            parseDataType(typeName)
+        }
+
         columns = columns :+ ColumnDef(
           name = colName,
-          dataType = parseDataType(typeName),
+          dataType = dataType,
           nullable = nullable,
           autoIncrement = autoInc,
           defaultValue = defaultValue

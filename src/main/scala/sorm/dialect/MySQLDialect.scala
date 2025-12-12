@@ -255,7 +255,10 @@ object MySQLDialect extends Dialect {
       "YEAR" -> DataType.Integer,
       "DATETIME" -> DataType.Timestamptz,
       "ENUM" -> DataType.Varchar(255),
-      "SET" -> DataType.Varchar(255)
+      "SET" -> DataType.Varchar(255),
+      // MySQL BOOLEAN 实际是 TINYINT(1) 的别名
+      "TINYINT(1)" -> DataType.Boolean,
+      "BIT(1)" -> DataType.Boolean
     )
 
   override protected def parseParameterizedType(normalized: String): Option[DataType] = {
@@ -343,5 +346,97 @@ object MySQLDialect extends Dialect {
       throw new IllegalArgumentException("MySQL requires table name for DROP INDEX")
     )
     RenderedSQL.sql(s"DROP INDEX ${quoteIdentifier(stmt.name)} ON ${quoteIdentifier(tableName)}")
+  }
+
+  // ========== Schema 读取：使用 information_schema 获取 COLUMN_TYPE ==========
+
+  override def readTableSchema(conn: java.sql.Connection, tableName: String): Option[sorm.schema.TableDef] = {
+    import sorm.schema.{TableDef, ColumnDef, IndexDef}
+
+    val catalog = conn.getCatalog
+
+    // 读取列 - 使用 information_schema 获取 COLUMN_TYPE
+    val columnsSql = """
+      SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, EXTRA, COLUMN_DEFAULT
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+      ORDER BY ORDINAL_POSITION
+    """
+    val columnsStmt = conn.prepareStatement(columnsSql)
+    columnsStmt.setString(1, catalog)
+    columnsStmt.setString(2, tableName)
+    val columnsRs = columnsStmt.executeQuery()
+
+    var columns = List.empty[ColumnDef]
+    while (columnsRs.next()) {
+      val colName = columnsRs.getString("COLUMN_NAME")
+      val columnType = columnsRs.getString("COLUMN_TYPE")  // 完整类型如 decimal(20,8), tinyint(1)
+      val nullable = columnsRs.getString("IS_NULLABLE") == "YES"
+      val extra = columnsRs.getString("EXTRA")
+      val autoInc = extra != null && extra.toUpperCase.contains("AUTO_INCREMENT")
+      val defaultValue = Option(columnsRs.getString("COLUMN_DEFAULT"))
+
+      columns = columns :+ ColumnDef(
+        name = colName,
+        dataType = parseDataType(columnType),
+        nullable = nullable,
+        autoIncrement = autoInc,
+        defaultValue = defaultValue
+      )
+    }
+    columnsRs.close()
+    columnsStmt.close()
+
+    if columns.isEmpty then return None
+
+    // 读取主键
+    val pkSql = """
+      SELECT COLUMN_NAME
+      FROM information_schema.KEY_COLUMN_USAGE
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY'
+      ORDER BY ORDINAL_POSITION
+    """
+    val pkStmt = conn.prepareStatement(pkSql)
+    pkStmt.setString(1, catalog)
+    pkStmt.setString(2, tableName)
+    val pkRs = pkStmt.executeQuery()
+
+    var pkColumns = List.empty[String]
+    while (pkRs.next()) {
+      pkColumns = pkColumns :+ pkRs.getString("COLUMN_NAME")
+    }
+    pkRs.close()
+    pkStmt.close()
+
+    val primaryKey = if pkColumns.nonEmpty then Some(pkColumns) else None
+
+    // 读取索引（排除主键）
+    val idxSql = """
+      SELECT INDEX_NAME, COLUMN_NAME, NON_UNIQUE
+      FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME != 'PRIMARY'
+      ORDER BY INDEX_NAME, SEQ_IN_INDEX
+    """
+    val idxStmt = conn.prepareStatement(idxSql)
+    idxStmt.setString(1, catalog)
+    idxStmt.setString(2, tableName)
+    val idxRs = idxStmt.executeQuery()
+
+    var indexMap = Map.empty[String, (Boolean, List[String])]
+    while (idxRs.next()) {
+      val idxName = idxRs.getString("INDEX_NAME")
+      val colName = idxRs.getString("COLUMN_NAME")
+      val unique = idxRs.getInt("NON_UNIQUE") == 0
+      val existing = indexMap.getOrElse(idxName, (unique, List.empty))
+      indexMap = indexMap + (idxName -> (unique, existing._2 :+ colName))
+    }
+    idxRs.close()
+    idxStmt.close()
+
+    val indexes = indexMap.map { case (name, (unique, cols)) =>
+      IndexDef(name, cols, unique)
+    }.toList
+
+    Some(TableDef(tableName, columns, primaryKey, indexes))
   }
 }
