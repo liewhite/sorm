@@ -19,7 +19,7 @@ import java.sql.SQLException
   * - take/drop (limit/offset)
   * - distinct
   * - groupBy
-  * - count/sum/avg/min/max (aggregates)
+  * - count/sum/avg/min/max (aggregates via Aggregatable)
   * - insert/insertAll
   * - update (whole table - dangerous!)
   * - delete (whole table - dangerous!)
@@ -32,7 +32,18 @@ final class TableQuery[T <: Product, D <: Dialect](
   private[sorm] val columns: List[String],
   private[sorm] val _decoder: Decoder[T],
   override val dialect: D
-) extends Executable[T] {
+) extends Executable[T] with Aggregatable[T] {
+
+  // ========== Aggregatable Implementation ==========
+
+  type AggResult[R] = AggregateQuery[R]
+
+  protected def aggTableName: String = tableName
+  protected def aggWhereCondition: Option[ValueExpr] = None
+  protected def aggGroupByFields: List[String] = Nil
+
+  protected def buildAggResult[R](stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
+    AggregateQuery(stmt, decoder, dialect)
 
   // ========== Executable Implementation ==========
 
@@ -120,11 +131,7 @@ final class TableQuery[T <: Product, D <: Dialect](
   def rightJoin[R <: Product, D2 <: Dialect](right: TableQuery[R, D2]): JoinBuilder[T, R] =
     new JoinBuilder(this, right, JoinType.Right)
 
-  // ========== Aggregate Methods ==========
-
-  /** Count records */
-  def count: AggregateQuery[Long] =
-    AggregateBuilder.count(this)
+  // ========== Aggregate Methods (宏包装器，调用 Aggregatable 的运行时方法) ==========
 
   /** Sum of field */
   inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =

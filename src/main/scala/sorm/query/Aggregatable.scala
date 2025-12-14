@@ -4,94 +4,126 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.Dialect
 
-/** Type class: 描述 Query 类型的聚合能力
+/** Aggregatable trait: 提供聚合能力的统一接口
   *
-  * 通过依赖类型 (type member) 统一处理:
+  * 通过类型成员 AggResult 处理不同返回类型:
   * - TableQuery[T, D]   -> AggregateQuery[R]
   * - FilteredQuery[T]   -> AggregateQuery[R]
   * - GroupedQuery[T, K] -> GroupedAggregateQuery[(K, R)]
+  *
+  * 子类需要：
+  * 1. 实现抽象成员
+  * 2. 定义 inline def sum/avg/min/max 调用宏（宏生成对 protected 方法的调用）
   */
-trait Aggregatable[Q] {
-  /** 原始数据类型 */
-  type Source
+trait Aggregatable[T <: Product] {
 
   /** 聚合结果容器类型 */
   type AggResult[_]
 
+  // ========== 抽象成员（子类实现）==========
+
   /** 获取表名 */
-  def tableName(q: Q): String
+  protected def aggTableName: String
 
   /** 获取 WHERE 条件 */
-  def whereCondition(q: Q): Option[ValueExpr]
+  protected def aggWhereCondition: Option[ValueExpr]
 
-  /** 获取 GROUP BY 信息，None 表示非分组聚合 */
-  def groupByInfo(q: Q): Option[GroupByInfo]
+  /** 获取 GROUP BY 字段列表，空表示非分组聚合 */
+  protected def aggGroupByFields: List[String]
 
   /** 获取 dialect */
-  def dialect(q: Q): Dialect
+  def dialect: Dialect
 
   /** 构建聚合结果 */
-  def buildResult[R](q: Q, stmt: SelectStmt, decoder: Decoder[R]): AggResult[R]
-}
+  protected def buildAggResult[R](stmt: SelectStmt, decoder: Decoder[R]): AggResult[R]
 
-/** GROUP BY 相关信息 */
-case class GroupByInfo(
-  fields: List[String],
-  keyDecoder: Decoder[?]
-)
+  // ========== 不需要宏的聚合方法 ==========
+
+  /** Count records */
+  def count: AggResult[Long] = {
+    val groupByColumns = aggGroupByFields.map(c => ExprColumn(ColumnRef(c)))
+    val stmt = SelectStmt(
+      columns = groupByColumns :+ ExprColumn(Count(), Some("cnt")),
+      from = TableRef(aggTableName),
+      where = aggWhereCondition,
+      groupBy = aggGroupByFields.map(ColumnRef(_))
+    )
+    buildAggResult(stmt, Aggregatable.longDecoder)
+  }
+
+  // ========== 运行时实现方法（供宏生成的代码调用）==========
+
+  protected[sorm] def sumByField(fieldName: String): AggResult[Option[BigDecimal]] = {
+    val groupByColumns = aggGroupByFields.map(c => ExprColumn(ColumnRef(c)))
+    val stmt = SelectStmt(
+      columns = groupByColumns :+ ExprColumn(Sum(ColumnRef(fieldName)), Some("agg")),
+      from = TableRef(aggTableName),
+      where = aggWhereCondition,
+      groupBy = aggGroupByFields.map(ColumnRef(_))
+    )
+    buildAggResult(stmt, Aggregatable.optionBigDecimalDecoder)
+  }
+
+  protected[sorm] def avgByField(fieldName: String): AggResult[Option[BigDecimal]] = {
+    val groupByColumns = aggGroupByFields.map(c => ExprColumn(ColumnRef(c)))
+    val stmt = SelectStmt(
+      columns = groupByColumns :+ ExprColumn(Avg(ColumnRef(fieldName)), Some("agg")),
+      from = TableRef(aggTableName),
+      where = aggWhereCondition,
+      groupBy = aggGroupByFields.map(ColumnRef(_))
+    )
+    buildAggResult(stmt, Aggregatable.optionBigDecimalDecoder)
+  }
+
+  protected[sorm] def minByField[R](fieldName: String, valueDecoder: Decoder[R]): AggResult[Option[R]] = {
+    val groupByColumns = aggGroupByFields.map(c => ExprColumn(ColumnRef(c)))
+    val optionDecoder = Aggregatable.createOptionDecoder(valueDecoder)
+    val stmt = SelectStmt(
+      columns = groupByColumns :+ ExprColumn(Min(ColumnRef(fieldName)), Some("agg")),
+      from = TableRef(aggTableName),
+      where = aggWhereCondition,
+      groupBy = aggGroupByFields.map(ColumnRef(_))
+    )
+    buildAggResult(stmt, optionDecoder)
+  }
+
+  protected[sorm] def maxByField[R](fieldName: String, valueDecoder: Decoder[R]): AggResult[Option[R]] = {
+    val groupByColumns = aggGroupByFields.map(c => ExprColumn(ColumnRef(c)))
+    val optionDecoder = Aggregatable.createOptionDecoder(valueDecoder)
+    val stmt = SelectStmt(
+      columns = groupByColumns :+ ExprColumn(Max(ColumnRef(fieldName)), Some("agg")),
+      from = TableRef(aggTableName),
+      where = aggWhereCondition,
+      groupBy = aggGroupByFields.map(ColumnRef(_))
+    )
+    buildAggResult(stmt, optionDecoder)
+  }
+}
 
 object Aggregatable {
 
-  /** TableQuery 的聚合能力 */
-  given [T <: Product, D <: Dialect]: Aggregatable[TableQuery[T, D]] with {
-    type Source = T
-    type AggResult[R] = AggregateQuery[R]
+  // ========== 共享 Decoder ==========
 
-    def tableName(q: TableQuery[T, D]): String = q.getTableName
-    def whereCondition(q: TableQuery[T, D]): Option[ValueExpr] = None
-    def groupByInfo(q: TableQuery[T, D]): Option[GroupByInfo] = None
-    def dialect(q: TableQuery[T, D]): Dialect = q.dialect
-
-    def buildResult[R](q: TableQuery[T, D], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
-      AggregateQuery(stmt, decoder, q.dialect)
-  }
-
-  /** FilteredQuery 的聚合能力 */
-  given [T <: Product]: Aggregatable[FilteredQuery[T]] with {
-    type Source = T
-    type AggResult[R] = AggregateQuery[R]
-
-    def tableName(q: FilteredQuery[T]): String = q.getTableName
-    def whereCondition(q: FilteredQuery[T]): Option[ValueExpr] = Some(q.getCondition)
-    def groupByInfo(q: FilteredQuery[T]): Option[GroupByInfo] = None
-    def dialect(q: FilteredQuery[T]): Dialect = q.dialect
-
-    def buildResult[R](q: FilteredQuery[T], stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
-      AggregateQuery(stmt, decoder, q.dialect)
-  }
-
-  /** GroupedQuery 的聚合能力 */
-  given [T <: Product, K]: Aggregatable[GroupedQuery[T, K]] with {
-    type Source = T
-    type AggResult[R] = GroupedAggregateQuery[(K, R)]
-
-    def tableName(q: GroupedQuery[T, K]): String = q.getTableName
-    def whereCondition(q: GroupedQuery[T, K]): Option[ValueExpr] = q.getWhereCondition
-    def groupByInfo(q: GroupedQuery[T, K]): Option[GroupByInfo] =
-      Some(GroupByInfo(q.getGroupFields, q.getKeyDecoder))
-    def dialect(q: GroupedQuery[T, K]): Dialect = q.dialect
-
-    def buildResult[R](q: GroupedQuery[T, K], stmt: SelectStmt, decoder: Decoder[R]): GroupedAggregateQuery[(K, R)] = {
-      val keyDecoder = q.getKeyDecoder
-      val tupleDecoder = new Decoder[(K, R)] {
-        def decode(rs: java.sql.ResultSet, index: Int): (K, R) = {
-          val key = keyDecoder.decode(rs, index)
-          val value = decoder.decode(rs, index + keyDecoder.arity)
-          (key, value)
-        }
-        override def arity: Int = keyDecoder.arity + decoder.arity
-      }
-      GroupedAggregateQuery(stmt, tupleDecoder, q.dialect)
+  private[query] val longDecoder: Decoder[Long] =
+    new Decoder[Long] {
+      def decode(rs: java.sql.ResultSet, index: Int): Long = rs.getLong(index + 1)
     }
-  }
+
+  private val bigDecimalDecoder: Decoder[BigDecimal] =
+    new Decoder[BigDecimal] {
+      def decode(rs: java.sql.ResultSet, index: Int): BigDecimal =
+        BigDecimal(rs.getBigDecimal(index + 1))
+    }
+
+  private[query] val optionBigDecimalDecoder: Decoder[Option[BigDecimal]] =
+    createOptionDecoder(bigDecimalDecoder)
+
+  private[query] def createOptionDecoder[R](valueDecoder: Decoder[R]): Decoder[Option[R]] =
+    new Decoder[Option[R]] {
+      def decode(rs: java.sql.ResultSet, index: Int): Option[R] = {
+        val v = rs.getObject(index + 1)
+        if (v == null) None else Some(valueDecoder.decode(rs, index))
+      }
+      override def arity: Int = 1
+    }
 }

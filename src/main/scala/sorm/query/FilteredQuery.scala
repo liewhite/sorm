@@ -18,7 +18,7 @@ import java.sql.SQLException
   * - take/drop (limit/offset)
   * - distinct
   * - groupBy
-  * - count/sum/avg/min/max (aggregates)
+  * - count/sum/avg/min/max (aggregates via Aggregatable)
   * - update (conditional update)
   * - delete (conditional delete)
   *
@@ -32,7 +32,18 @@ final class FilteredQuery[T <: Product](
   private[sorm] val condition: ValueExpr,
   private[sorm] val _decoder: Decoder[T],
   override val dialect: Dialect
-) extends Executable[T] {
+) extends Executable[T] with Aggregatable[T] {
+
+  // ========== Aggregatable Implementation ==========
+
+  type AggResult[R] = AggregateQuery[R]
+
+  protected def aggTableName: String = tableName
+  protected def aggWhereCondition: Option[ValueExpr] = Some(condition)
+  protected def aggGroupByFields: List[String] = Nil
+
+  protected def buildAggResult[R](stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
+    AggregateQuery(stmt, decoder, dialect)
 
   // ========== Executable Implementation ==========
 
@@ -99,11 +110,7 @@ final class FilteredQuery[T <: Product](
   inline def groupBy[K](inline f: T => K): GroupedQuery[T, K] =
     ${ QueryStepMacro.groupByFilteredImpl[T, K]('{ this }, 'f) }
 
-  // ========== Aggregate Methods ==========
-
-  /** Count records */
-  def count: AggregateQuery[Long] =
-    AggregateBuilder.count(this)
+  // ========== Aggregate Methods (宏包装器，调用 Aggregatable 的运行时方法) ==========
 
   /** Sum of field */
   inline def sum[R](inline f: T => R): AggregateQuery[Option[BigDecimal]] =

@@ -11,7 +11,7 @@ import java.sql.SQLException
 /** GroupedQuery - query after .groupBy()
   *
   * After .groupBy(), you can:
-  * - count, sum, avg, min, max (aggregates)
+  * - count, sum, avg, min, max (aggregates via Aggregatable)
   * - having (filter on aggregates)
   *
   * You cannot:
@@ -29,15 +29,36 @@ final class GroupedQuery[T <: Product, K](
   private[sorm] val havingCondition: Option[ValueExpr],
   private[sorm] val keyDecoder: Decoder[K],
   val dialect: Dialect
-) {
+) extends Aggregatable[T] {
+
+  // ========== Aggregatable Implementation ==========
+
+  type AggResult[R] = GroupedAggregateQuery[(K, R)]
+
+  protected def aggTableName: String = tableName
+  protected def aggWhereCondition: Option[ValueExpr] = whereCondition
+  protected def aggGroupByFields: List[String] = groupFields
+
+  protected def buildAggResult[R](stmt: SelectStmt, decoder: Decoder[R]): GroupedAggregateQuery[(K, R)] = {
+    // 组合 keyDecoder 和 valueDecoder 为 tupleDecoder
+    val tupleDecoder = new Decoder[(K, R)] {
+      def decode(rs: java.sql.ResultSet, index: Int): (K, R) = {
+        val key = keyDecoder.decode(rs, index)
+        val value = decoder.decode(rs, index + keyDecoder.arity)
+        (key, value)
+      }
+      override def arity: Int = keyDecoder.arity + decoder.arity
+    }
+    GroupedAggregateQuery(stmt, tupleDecoder, dialect)
+  }
+
+  // ========== GroupedQuery Specific Operations ==========
 
   /** Add HAVING clause */
   def having(condition: ValueExpr): GroupedQuery[T, K] =
     new GroupedQuery[T, K](tableName, groupFields, whereCondition, Some(condition), keyDecoder, dialect)
 
-  /** Grouped COUNT(*) - returns GroupedAggregateQuery[(K, Long)] */
-  def count: GroupedAggregateQuery[(K, Long)] =
-    AggregateBuilder.count(this)
+  // ========== Aggregate Methods (宏包装器，调用 Aggregatable 的运行时方法) ==========
 
   /** Type-safe sum aggregation on grouped query */
   inline def sum[R](inline f: T => R): GroupedAggregateQuery[(K, Option[BigDecimal])] =
