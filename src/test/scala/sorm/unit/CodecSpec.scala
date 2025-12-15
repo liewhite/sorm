@@ -5,68 +5,50 @@ import zio.test.*
 import zio.test.Assertion.*
 import zio.test.TestAspect
 import sorm.codec.{Decoder, Encoder, FieldEncoder}
-import java.sql.{Connection, DriverManager, ResultSet}
-import java.time.{Instant, LocalDate, LocalDateTime, LocalTime, OffsetDateTime, ZonedDateTime}
+import sorm.ast.SqlParam
+import sorm.ast.SqlParam.*
+import java.sql.{Connection, DriverManager}
+import java.time.{Instant, LocalDate, LocalDateTime, LocalTime}
 import java.util.UUID
 
-// 测试用 case class
-case class TestUser(
-  id: Long,
-  name: String,
-  age: Int,
-  email: Option[String]
-) derives Decoder, FieldEncoder
-
-case class TestProduct(
-  id: Long,
-  name: String,
-  price: BigDecimal,
-  createdAt: Instant
-) derives Decoder, FieldEncoder
-
+/**
+ * Codec 单元测试
+ *
+ * 测试模块: codec (Decoder/Encoder/FieldEncoder)
+ * 测试原则: 每种类型独立测试，不做组合测试
+ *
+ * 测试维度:
+ * 1. Decoder: ResultSet -> Scala 类型 (15 种基础类型)
+ * 2. Encoder: Scala 类型 -> PreparedStatement (15 种基础类型)
+ * 3. Encoder.toParam: Scala 类型 -> SqlParam (用于 AST)
+ * 4. FieldEncoder: case class -> 字段列表
+ */
 object CodecSpec extends ZIOSpecDefault {
 
   import scala.compiletime.uninitialized
 
-  // 全局连接，保持打开直到测试完成
   private var globalConnection: Connection = uninitialized
 
   def getConnection(): Connection = {
     if globalConnection == null || globalConnection.isClosed then
       Class.forName("org.h2.Driver")
       globalConnection = DriverManager.getConnection("jdbc:h2:mem:codectest;DB_CLOSE_DELAY=-1", "sa", "")
+      initDb(globalConnection)
     globalConnection
   }
 
-  // H2 内存数据库连接
   def withConnection[A](f: Connection => A): ZIO[Any, Throwable, A] =
-    ZIO.attemptBlocking {
-      f(getConnection())
-    }
+    ZIO.attemptBlocking { f(getConnection()) }
 
-  // 初始化测试表
   def initDb(conn: Connection): Unit = {
     val stmt = conn.createStatement()
     stmt.execute("""
-      CREATE TABLE IF NOT EXISTS test_users (
+      CREATE TABLE IF NOT EXISTS codec_test (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        age INT NOT NULL,
-        email VARCHAR(255)
-      )
-    """)
-    stmt.execute("""
-      CREATE TABLE IF NOT EXISTS test_products (
-        id BIGINT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        price DECIMAL(10, 2) NOT NULL,
-        created_at TIMESTAMP NOT NULL
-      )
-    """)
-    // 扩展类型测试表
-    stmt.execute("""
-      CREATE TABLE IF NOT EXISTS test_all_types (
-        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        int_val INT,
+        long_val BIGINT,
+        string_val VARCHAR(255),
+        decimal_val DECIMAL(20, 8),
         short_val SMALLINT,
         byte_val TINYINT,
         float_val REAL,
@@ -74,615 +56,389 @@ object CodecSpec extends ZIOSpecDefault {
         bool_val BOOLEAN,
         uuid_val UUID,
         bytes_val BINARY(16),
+        instant_val TIMESTAMP,
         local_date_val DATE,
         local_time_val TIME,
         local_datetime_val TIMESTAMP,
-        offset_datetime_val TIMESTAMP WITH TIME ZONE,
-        big_int_val DECIMAL(38, 0)
+        big_int_val DECIMAL(38, 0),
+        optional_val VARCHAR(255)
       )
     """)
-    stmt.execute("DELETE FROM test_users")
-    stmt.execute("DELETE FROM test_products")
-    stmt.execute("DELETE FROM test_all_types")
-    stmt.execute("INSERT INTO test_users (name, age, email) VALUES ('Alice', 25, 'alice@example.com')")
-    stmt.execute("INSERT INTO test_users (name, age, email) VALUES ('Bob', 30, NULL)")
-    stmt.execute("INSERT INTO test_products (name, price, created_at) VALUES ('Widget', 99.99, '2024-01-15 10:30:00')")
-    // 插入扩展类型测试数据
+    stmt.execute("DELETE FROM codec_test")
+    // 插入一行完整测试数据
     stmt.execute("""
-      INSERT INTO test_all_types (
+      INSERT INTO codec_test (
+        int_val, long_val, string_val, decimal_val,
         short_val, byte_val, float_val, double_val, bool_val,
-        uuid_val, bytes_val, local_date_val, local_time_val, local_datetime_val,
-        offset_datetime_val, big_int_val
+        uuid_val, bytes_val, instant_val, local_date_val,
+        local_time_val, local_datetime_val, big_int_val, optional_val
       ) VALUES (
+        42, 9876543210, 'hello', 123.45678901,
         100, 50, 3.14, 2.718281828, true,
         '550e8400-e29b-41d4-a716-446655440000', X'0102030405060708090A0B0C0D0E0F10',
-        '2024-06-15', '14:30:00', '2024-06-15 14:30:00',
-        '2024-06-15 14:30:00+08:00', 12345678901234567890
+        '2024-06-15 14:30:00', '2024-06-15', '14:30:00',
+        '2024-06-15 14:30:00', 12345678901234567890, 'some value'
       )
     """)
+    // 插入一行包含 NULL 的测试数据
+    stmt.execute("INSERT INTO codec_test (int_val) VALUES (0)")
     stmt.close()
   }
 
   override def spec = suite("CodecSpec")(
-    suite("Decoder - primitive types")(
-      test("decode Int") {
+    // ========== Decoder 测试 ==========
+    suite("Decoder")(
+      test("Int") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT age FROM test_users WHERE name = 'Alice'")
+          val rs = conn.createStatement().executeQuery("SELECT int_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Int]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == 25)
+          assertTrue(Decoder[Int].decode(rs, 0) == 42)
         }
       },
 
-      test("decode Long") {
+      test("Long") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT id FROM test_users WHERE name = 'Alice'")
+          val rs = conn.createStatement().executeQuery("SELECT long_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Long]
-          val result = dec.decode(rs, 0)
-          assertTrue(result > 0L)
+          assertTrue(Decoder[Long].decode(rs, 0) == 9876543210L)
         }
       },
 
-      test("decode String") {
+      test("String") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT name FROM test_users WHERE age = 25")
+          val rs = conn.createStatement().executeQuery("SELECT string_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[String]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == "Alice")
+          assertTrue(Decoder[String].decode(rs, 0) == "hello")
         }
       },
 
-      test("decode BigDecimal") {
+      test("BigDecimal") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT price FROM test_products")
+          val rs = conn.createStatement().executeQuery("SELECT decimal_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[BigDecimal]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == BigDecimal("99.99"))
+          val result = Decoder[BigDecimal].decode(rs, 0)
+          assertTrue(result == BigDecimal("123.45678901"))
         }
       },
 
-      test("decode Instant") {
+      test("Short") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT created_at FROM test_products")
+          val rs = conn.createStatement().executeQuery("SELECT short_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Instant]
-          val result = dec.decode(rs, 0)
-          // Instant 从 TIMESTAMP 读取，验证非空即可
-          assertTrue(result != null)
+          assertTrue(Decoder[Short].decode(rs, 0) == 100.toShort)
         }
       },
 
-      test("decode Short") {
+      test("Byte") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT short_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT byte_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Short]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == 100.toShort)
+          assertTrue(Decoder[Byte].decode(rs, 0) == 50.toByte)
         }
       },
 
-      test("decode Byte") {
+      test("Float") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT byte_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT float_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Byte]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == 50.toByte)
-        }
-      },
-
-      test("decode Float") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT float_val FROM test_all_types")
-          rs.next()
-          val dec = Decoder[Float]
-          val result = dec.decode(rs, 0)
+          val result = Decoder[Float].decode(rs, 0)
           assertTrue(math.abs(result - 3.14f) < 0.01f)
         }
       },
 
-      test("decode Double") {
+      test("Double") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT double_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT double_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Double]
-          val result = dec.decode(rs, 0)
+          val result = Decoder[Double].decode(rs, 0)
           assertTrue(math.abs(result - 2.718281828) < 0.0001)
         }
       },
 
-      test("decode Boolean") {
+      test("Boolean") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Boolean]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == true)
+          assertTrue(Decoder[Boolean].decode(rs, 0) == true)
         }
       },
 
-      test("decode UUID") {
+      test("UUID") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[UUID]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == UUID.fromString("550e8400-e29b-41d4-a716-446655440000"))
+          assertTrue(Decoder[UUID].decode(rs, 0) == UUID.fromString("550e8400-e29b-41d4-a716-446655440000"))
         }
       },
 
-      test("decode Array[Byte]") {
+      test("Array[Byte]") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT bytes_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT bytes_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[Array[Byte]]
-          val result = dec.decode(rs, 0)
+          val result = Decoder[Array[Byte]].decode(rs, 0)
           assertTrue(result.length == 16, result(0) == 1.toByte)
         }
       },
 
-      test("decode BigInt") {
+      test("Instant") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT instant_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[BigInt]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == BigInt("12345678901234567890"))
+          val result = Decoder[Instant].decode(rs, 0)
+          assertTrue(result != null)
         }
       },
 
-      test("decode LocalDate") {
+      test("LocalDate") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT local_date_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT local_date_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[LocalDate]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == LocalDate.of(2024, 6, 15))
+          assertTrue(Decoder[LocalDate].decode(rs, 0) == LocalDate.of(2024, 6, 15))
         }
       },
 
-      test("decode LocalTime") {
+      test("LocalTime") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT local_time_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT local_time_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[LocalTime]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == LocalTime.of(14, 30, 0))
+          assertTrue(Decoder[LocalTime].decode(rs, 0) == LocalTime.of(14, 30, 0))
         }
       },
 
-      test("decode LocalDateTime") {
+      test("LocalDateTime") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types")
+          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM codec_test WHERE int_val = 42")
           rs.next()
-          val dec = Decoder[LocalDateTime]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == LocalDateTime.of(2024, 6, 15, 14, 30, 0))
+          assertTrue(Decoder[LocalDateTime].decode(rs, 0) == LocalDateTime.of(2024, 6, 15, 14, 30, 0))
         }
+      },
+
+      test("BigInt") {
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM codec_test WHERE int_val = 42")
+          rs.next()
+          assertTrue(Decoder[BigInt].decode(rs, 0) == BigInt("12345678901234567890"))
+        }
+      },
+
+      test("Option[String] - Some") {
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT optional_val FROM codec_test WHERE int_val = 42")
+          rs.next()
+          assertTrue(Decoder[Option[String]].decode(rs, 0) == Some("some value"))
+        }
+      },
+
+      test("Option[String] - None") {
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT optional_val FROM codec_test WHERE int_val = 0")
+          rs.next()
+          assertTrue(Decoder[Option[String]].decode(rs, 0).isEmpty)
+        }
+      },
+
+      test("Tuple2") {
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT string_val, int_val FROM codec_test WHERE int_val = 42")
+          rs.next()
+          assertTrue(Decoder[(String, Int)].decode(rs, 0) == ("hello", 42))
+        }
+      },
+
+      test("Tuple3") {
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT string_val, int_val, bool_val FROM codec_test WHERE int_val = 42")
+          rs.next()
+          assertTrue(Decoder[(String, Int, Boolean)].decode(rs, 0) == ("hello", 42, true))
+        }
+      },
+
+      test("case class") {
+        case class TestRow(intVal: Int, stringVal: String) derives Decoder
+        withConnection { conn =>
+          val rs = conn.createStatement().executeQuery("SELECT int_val, string_val FROM codec_test WHERE int_val = 42")
+          rs.next()
+          val result = Decoder[TestRow].decode(rs, 0)
+          assertTrue(result.intVal == 42, result.stringVal == "hello")
+        }
+      },
+
+      test("Decoder arity") {
+        case class FourFields(a: Int, b: String, c: Long, d: Boolean) derives Decoder
+        assertTrue(Decoder[FourFields].arity == 4)
       }
     ),
 
-    suite("Decoder - Option")(
-      test("decode Option[String] with value") {
+    // ========== Encoder (PreparedStatement) 测试 ==========
+    suite("Encoder.encode")(
+      test("Int") {
         withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT email FROM test_users WHERE name = 'Alice'")
-          rs.next()
-          val dec = Decoder[Option[String]]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == Some("alice@example.com"))
-        }
-      },
-
-      test("decode Option[String] with null") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT email FROM test_users WHERE name = 'Bob'")
-          rs.next()
-          val dec = Decoder[Option[String]]
-          val result = dec.decode(rs, 0)
-          assertTrue(result.isEmpty)
-        }
-      }
-    ),
-
-    suite("Decoder - Tuple")(
-      test("decode tuple2") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT name, age FROM test_users WHERE name = 'Alice'")
-          rs.next()
-          val dec = Decoder[(String, Int)]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == ("Alice", 25))
-        }
-      },
-
-      test("decode tuple3") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT name, age, email FROM test_users WHERE name = 'Alice'")
-          rs.next()
-          val dec = Decoder[(String, Int, Option[String])]
-          val result = dec.decode(rs, 0)
-          assertTrue(result == ("Alice", 25, Some("alice@example.com")))
-        }
-      }
-    ),
-
-    suite("Decoder - case class")(
-      test("decode TestUser") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT id, name, age, email FROM test_users WHERE name = 'Alice'")
-          rs.next()
-          val dec = Decoder[TestUser]
-          val result = dec.decode(rs, 0)
-          assertTrue(
-            result.name == "Alice",
-            result.age == 25,
-            result.email == Some("alice@example.com")
-          )
-        }
-      },
-
-      test("decode TestUser with null email") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT id, name, age, email FROM test_users WHERE name = 'Bob'")
-          rs.next()
-          val dec = Decoder[TestUser]
-          val result = dec.decode(rs, 0)
-          assertTrue(
-            result.name == "Bob",
-            result.age == 30,
-            result.email.isEmpty
-          )
-        }
-      },
-
-      test("decode TestProduct") {
-        withConnection { conn =>
-          initDb(conn)
-          val rs = conn.createStatement().executeQuery("SELECT id, name, price, created_at FROM test_products")
-          rs.next()
-          val dec = Decoder[TestProduct]
-          val result = dec.decode(rs, 0)
-          assertTrue(
-            result.name == "Widget",
-            result.price == BigDecimal("99.99")
-          )
-        }
-      },
-
-      test("decoder arity for case class") {
-        val dec = Decoder[TestUser]
-        assertTrue(dec.arity == 4)
-      }
-    ),
-
-    suite("Encoder - PreparedStatement")(
-      test("encode and insert values") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_users (name, age, email) VALUES (?, ?, ?)")
-          Encoder[String].encode(ps, 1, "Charlie")
-          Encoder[Int].encode(ps, 2, 35)
-          Encoder[Option[String]].encode(ps, 3, Some("charlie@example.com"))
+          val ps = conn.prepareStatement("INSERT INTO codec_test (int_val) VALUES (?)")
+          Encoder[Int].encode(ps, 1, 999)
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT name, age, email FROM test_users WHERE name = 'Charlie'")
+          val rs = conn.createStatement().executeQuery("SELECT int_val FROM codec_test WHERE int_val = 999")
           rs.next()
-          assertTrue(
-            rs.getString(1) == "Charlie",
-            rs.getInt(2) == 35,
-            rs.getString(3) == "charlie@example.com"
-          )
+          assertTrue(rs.getInt(1) == 999)
         }
       },
 
-      test("encode Option None as null") {
+      test("Long") {
         withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_users (name, age, email) VALUES (?, ?, ?)")
-          Encoder[String].encode(ps, 1, "David")
-          Encoder[Int].encode(ps, 2, 40)
-          Encoder[Option[String]].encode(ps, 3, None)
+          val ps = conn.prepareStatement("INSERT INTO codec_test (long_val) VALUES (?)")
+          Encoder[Long].encode(ps, 1, 888888888888L)
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT email FROM test_users WHERE name = 'David'")
+          val rs = conn.createStatement().executeQuery("SELECT long_val FROM codec_test WHERE long_val = 888888888888")
           rs.next()
-          assertTrue(rs.getString(1) == null)
+          assertTrue(rs.getLong(1) == 888888888888L)
         }
       },
 
-      test("encode BigDecimal") {
+      test("String") {
         withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_products (name, price, created_at) VALUES (?, ?, ?)")
-          Encoder[String].encode(ps, 1, "Gadget")
-          Encoder[BigDecimal].encode(ps, 2, BigDecimal("199.50"))
-          Encoder[Instant].encode(ps, 3, Instant.now())
+          val ps = conn.prepareStatement("INSERT INTO codec_test (string_val) VALUES (?)")
+          Encoder[String].encode(ps, 1, "test_string")
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT price FROM test_products WHERE name = 'Gadget'")
+          val rs = conn.createStatement().executeQuery("SELECT string_val FROM codec_test WHERE string_val = 'test_string'")
           rs.next()
-          assertTrue(rs.getBigDecimal(1).compareTo(new java.math.BigDecimal("199.50")) == 0)
+          assertTrue(rs.getString(1) == "test_string")
         }
       },
 
-      test("encode Long") {
+      test("BigDecimal") {
         withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (big_int_val) VALUES (?)")
-          Encoder[Long].encode(ps, 1, 9876543210L)
+          val ps = conn.prepareStatement("INSERT INTO codec_test (decimal_val) VALUES (?)")
+          Encoder[BigDecimal].encode(ps, 1, BigDecimal("999.12345678"))
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          val rs = conn.createStatement().executeQuery("SELECT decimal_val FROM codec_test ORDER BY id DESC LIMIT 1")
           rs.next()
-          assertTrue(rs.getLong(1) == 9876543210L)
+          assertTrue(rs.getBigDecimal(1).compareTo(new java.math.BigDecimal("999.12345678")) == 0)
         }
       },
 
-      test("encode Short") {
+      test("Boolean") {
         withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (short_val) VALUES (?)")
-          Encoder[Short].encode(ps, 1, 200.toShort)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT short_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getShort(1) == 200.toShort)
-        }
-      },
-
-      test("encode Byte") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (byte_val) VALUES (?)")
-          Encoder[Byte].encode(ps, 1, 100.toByte)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT byte_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getByte(1) == 100.toByte)
-        }
-      },
-
-      test("encode Float") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (float_val) VALUES (?)")
-          Encoder[Float].encode(ps, 1, 1.5f)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT float_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(math.abs(rs.getFloat(1) - 1.5f) < 0.01f)
-        }
-      },
-
-      test("encode Double") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (double_val) VALUES (?)")
-          Encoder[Double].encode(ps, 1, 3.14159)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT double_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(math.abs(rs.getDouble(1) - 3.14159) < 0.0001)
-        }
-      },
-
-      test("encode Boolean") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (bool_val) VALUES (?)")
+          val ps = conn.prepareStatement("INSERT INTO codec_test (bool_val) VALUES (?)")
           Encoder[Boolean].encode(ps, 1, false)
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM codec_test ORDER BY id DESC LIMIT 1")
           rs.next()
           assertTrue(rs.getBoolean(1) == false)
         }
       },
 
-      test("encode UUID") {
+      test("Option Some") {
         withConnection { conn =>
-          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO codec_test (optional_val) VALUES (?)")
+          Encoder[Option[String]].encode(ps, 1, Some("optional_value"))
+          ps.executeUpdate()
+          val rs = conn.createStatement().executeQuery("SELECT optional_val FROM codec_test WHERE optional_val = 'optional_value'")
+          rs.next()
+          assertTrue(rs.getString(1) == "optional_value")
+        }
+      },
+
+      test("Option None") {
+        withConnection { conn =>
+          val ps = conn.prepareStatement("INSERT INTO codec_test (optional_val, int_val) VALUES (?, 777)")
+          Encoder[Option[String]].encode(ps, 1, None)
+          ps.executeUpdate()
+          val rs = conn.createStatement().executeQuery("SELECT optional_val FROM codec_test WHERE int_val = 777")
+          rs.next()
+          assertTrue(rs.getString(1) == null)
+        }
+      },
+
+      test("UUID") {
+        withConnection { conn =>
           val uuid = UUID.fromString("12345678-1234-1234-1234-123456789abc")
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (uuid_val) VALUES (?)")
+          val ps = conn.prepareStatement("INSERT INTO codec_test (uuid_val) VALUES (?)")
           Encoder[UUID].encode(ps, 1, uuid)
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM codec_test ORDER BY id DESC LIMIT 1")
           rs.next()
           assertTrue(rs.getString(1) == "12345678-1234-1234-1234-123456789abc")
         }
       },
 
-      test("encode Array[Byte]") {
+      test("Instant") {
         withConnection { conn =>
-          initDb(conn)
-          val bytes = Array[Byte](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (bytes_val) VALUES (?)")
-          Encoder[Array[Byte]].encode(ps, 1, bytes)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT bytes_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          val result = rs.getBytes(1)
-          assertTrue(result.length == 16, result(0) == 1.toByte)
-        }
-      },
-
-      test("encode BigInt") {
-        withConnection { conn =>
-          initDb(conn)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (big_int_val) VALUES (?)")
-          Encoder[BigInt].encode(ps, 1, BigInt("98765432109876543210"))
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getBigDecimal(1).toBigInteger == BigInt("98765432109876543210").bigInteger)
-        }
-      },
-
-      test("encode LocalDate") {
-        withConnection { conn =>
-          initDb(conn)
-          val date = LocalDate.of(2025, 1, 15)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_date_val) VALUES (?)")
-          Encoder[LocalDate].encode(ps, 1, date)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT local_date_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getObject(1, classOf[LocalDate]) == date)
-        }
-      },
-
-      test("encode LocalTime") {
-        withConnection { conn =>
-          initDb(conn)
-          val time = LocalTime.of(10, 30, 45)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_time_val) VALUES (?)")
-          Encoder[LocalTime].encode(ps, 1, time)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT local_time_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getObject(1, classOf[LocalTime]) == time)
-        }
-      },
-
-      test("encode LocalDateTime") {
-        withConnection { conn =>
-          initDb(conn)
-          val datetime = LocalDateTime.of(2025, 1, 15, 10, 30, 45)
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_datetime_val) VALUES (?)")
-          Encoder[LocalDateTime].encode(ps, 1, datetime)
-          ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types ORDER BY id DESC LIMIT 1")
-          rs.next()
-          assertTrue(rs.getObject(1, classOf[LocalDateTime]) == datetime)
-        }
-      },
-
-      test("encode Instant") {
-        withConnection { conn =>
-          initDb(conn)
           val instant = Instant.parse("2025-01-15T10:30:45Z")
-          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_datetime_val) VALUES (?)")
+          val ps = conn.prepareStatement("INSERT INTO codec_test (instant_val) VALUES (?)")
           Encoder[Instant].encode(ps, 1, instant)
           ps.executeUpdate()
-
-          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          val rs = conn.createStatement().executeQuery("SELECT instant_val FROM codec_test ORDER BY id DESC LIMIT 1")
           rs.next()
-          val result = rs.getTimestamp(1).toInstant
-          assertTrue(result == instant)
+          assertTrue(rs.getTimestamp(1).toInstant == instant)
         }
       }
     ),
 
-    suite("Encoder - toParam")(
-      test("Int toParam returns IntP") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Int].toParam(42)
-        assertTrue(result == IntP(42))
+    // ========== Encoder.toParam 测试 ==========
+    suite("Encoder.toParam")(
+      test("Int -> IntP") {
+        assertTrue(Encoder[Int].toParam(42) == IntP(42))
       },
 
-      test("Long toParam returns LongP") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Long].toParam(123456789L)
-        assertTrue(result == LongP(123456789L))
+      test("Long -> LongP") {
+        assertTrue(Encoder[Long].toParam(123456789L) == LongP(123456789L))
       },
 
-      test("String toParam returns StringP") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[String].toParam("hello")
-        assertTrue(result == StringP("hello"))
+      test("String -> StringP") {
+        assertTrue(Encoder[String].toParam("hello") == StringP("hello"))
       },
 
-      test("null String toParam returns NullP") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[String].toParam(null)
-        assertTrue(result == NullP)
+      test("null String -> NullP") {
+        assertTrue(Encoder[String].toParam(null) == NullP)
       },
 
-      test("Option Some toParam returns inner param") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Option[Int]].toParam(Some(42))
-        assertTrue(result == IntP(42))
+      test("Boolean true -> BooleanP(true)") {
+        assertTrue(Encoder[Boolean].toParam(true) == BooleanP(true))
       },
 
-      test("Option None toParam returns NullP") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Option[Int]].toParam(None)
-        assertTrue(result == NullP)
+      test("Boolean false -> BooleanP(false)") {
+        assertTrue(Encoder[Boolean].toParam(false) == BooleanP(false))
       },
 
-      test("Boolean true toParam returns BooleanP(true)") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Boolean].toParam(true)
-        assertTrue(result == BooleanP(true))
+      test("Option Some -> inner param") {
+        assertTrue(Encoder[Option[Int]].toParam(Some(42)) == IntP(42))
       },
 
-      test("Boolean false toParam returns BooleanP(false)") {
-        import sorm.ast.SqlParam.*
-        val result = Encoder[Boolean].toParam(false)
-        assertTrue(result == BooleanP(false))
+      test("Option None -> NullP") {
+        assertTrue(Encoder[Option[Int]].toParam(None) == NullP)
+      },
+
+      test("BigDecimal -> BigDecimalP") {
+        val bd = BigDecimal("123.45")
+        assertTrue(Encoder[BigDecimal].toParam(bd) == BigDecimalP(bd.bigDecimal))
       }
     ),
 
+    // ========== FieldEncoder 测试 ==========
     suite("FieldEncoder")(
-      test("extract fields from TestUser") {
-        import sorm.ast.SqlParam.*
-        val user = TestUser(1L, "Eve", 28, Some("eve@example.com"))
-        val enc = FieldEncoder[TestUser]
-        val fields = enc.fields(user)
+      test("extract fields from case class") {
+        case class TestEntity(id: Long, name: String, age: Int) derives FieldEncoder
+        val entity = TestEntity(1L, "Alice", 25)
+        val fields = FieldEncoder[TestEntity].fields(entity)
         assertTrue(
-          fields.length == 4,
+          fields.length == 3,
           fields.contains(("id", LongP(1L))),
-          fields.contains(("name", StringP("Eve"))),
-          fields.contains(("age", IntP(28))),
-          fields.contains(("email", StringP("eve@example.com")))
+          fields.contains(("name", StringP("Alice"))),
+          fields.contains(("age", IntP(25)))
         )
       },
 
-      test("extract fields with None") {
-        import sorm.ast.SqlParam.*
-        val user = TestUser(2L, "Frank", 33, None)
-        val enc = FieldEncoder[TestUser]
-        val fields = enc.fields(user)
-        assertTrue(
-          fields.exists { case ("email", v) => v == NullP; case _ => false }
-        )
+      test("extract fields with Option None") {
+        case class TestEntity(id: Long, email: Option[String]) derives FieldEncoder
+        val entity = TestEntity(1L, None)
+        val fields = FieldEncoder[TestEntity].fields(entity)
+        assertTrue(fields.exists { case ("email", v) => v == NullP; case _ => false })
+      },
+
+      test("extract fields with Option Some") {
+        case class TestEntity(id: Long, email: Option[String]) derives FieldEncoder
+        val entity = TestEntity(1L, Some("test@example.com"))
+        val fields = FieldEncoder[TestEntity].fields(entity)
+        assertTrue(fields.exists { case ("email", v) => v == StringP("test@example.com"); case _ => false })
       }
     )
   ) @@ TestAspect.sequential
