@@ -739,6 +739,68 @@ object QuerySpec extends ZIOSpecDefault {
       )
     },
 
+    // ========== NamedTuple Tests ==========
+
+    test("map tuple should return NamedTuple with field name access") {
+      for {
+        _ <- initDb
+        pairs <- query[User].map(u => (u.name, u.age)).execute
+      } yield {
+        // NamedTuple 可以用字段名访问
+        val first = pairs.find(_.name == "Alice").get
+        assertTrue(
+          first.name == "Alice",
+          first.age == 25
+        )
+      }
+    },
+
+    test("map single field should return original type not NamedTuple") {
+      for {
+        _ <- initDb
+        names <- query[User].map(_.name).execute
+      } yield {
+        // 单字段投影返回原类型 String，不是 NamedTuple
+        val first: String = names.head
+        assertTrue(
+          first.isInstanceOf[String],
+          names.contains("Alice")
+        )
+      }
+    },
+
+    test("filter then map tuple should return NamedTuple") {
+      for {
+        _ <- initDb
+        pairs <- query[User].filter(_.age >= 18).map(u => (u.name, u.age)).execute
+      } yield {
+        // FilteredQuery.map 也返回 NamedTuple
+        pairs.foreach { t =>
+          assertTrue(t.age >= 18)  // 字段名访问
+        }
+        assertTrue(
+          pairs.length == 2,
+          pairs.exists(_.name == "Alice"),
+          pairs.exists(_.name == "Bob")
+        )
+      }
+    },
+
+    test("map three fields should return NamedTuple") {
+      for {
+        _ <- initDb
+        triples <- query[User].map(u => (u.id, u.name, u.age)).execute
+      } yield {
+        // 三元组也是 NamedTuple
+        val alice = triples.find(_.name == "Alice").get
+        assertTrue(
+          alice.name == "Alice",
+          alice.age == 25,
+          alice.id > 0
+        )
+      }
+    },
+
     // ========== FilteredQuery Additional Tests ==========
 
     test("filter then map should work") {
