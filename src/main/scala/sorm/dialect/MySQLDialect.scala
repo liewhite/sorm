@@ -196,8 +196,7 @@ object MySQLDialect extends Dialect {
       val dataTypeStr = renderDataType(col.dataType)
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTO_INCREMENT" else ""
-      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
-      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
+      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr"
     }
     sb.append(columnDefs.mkString(",\n"))
 
@@ -231,12 +230,6 @@ object MySQLDialect extends Dialect {
   /** 渲染自增属性 */
   override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String =
     if autoIncrement then " AUTO_INCREMENT" else ""
-
-  /** 渲染布尔默认值 */
-  def renderBooleanDefault(b: Boolean): String = if b then "1" else "0"  // MySQL uses 1/0 for boolean
-
-  /** 随机 UUID 函数 */
-  def randomUuidDefault: String = "UUID()"
 
   // ========== MySQL 特定类型解析 ==========
 
@@ -355,7 +348,7 @@ object MySQLDialect extends Dialect {
 
     // 读取列 - 使用 information_schema 获取 COLUMN_TYPE
     val columnsSql = """
-      SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, EXTRA, COLUMN_DEFAULT
+      SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, EXTRA
       FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
       ORDER BY ORDINAL_POSITION
@@ -372,14 +365,12 @@ object MySQLDialect extends Dialect {
       val nullable = columnsRs.getString("IS_NULLABLE") == "YES"
       val extra = columnsRs.getString("EXTRA")
       val autoInc = extra != null && extra.toUpperCase.contains("AUTO_INCREMENT")
-      val defaultValue = Option(columnsRs.getString("COLUMN_DEFAULT"))
 
       columns = columns :+ ColumnDef(
         name = colName,
         dataType = parseDataType(columnType),
         nullable = nullable,
-        autoIncrement = autoInc,
-        defaultValue = defaultValue
+        autoIncrement = autoInc
       )
     }
     columnsRs.close()

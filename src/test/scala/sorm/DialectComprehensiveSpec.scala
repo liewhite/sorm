@@ -951,18 +951,17 @@ object DialectComprehensiveSpec extends ZIOSpecDefault {
       )
     },
 
-    test("add column with default value") {
+    test("add column with nullable") {
       val stmt = AlterTableStmt(
         table = "users",
         operation = AddColumnOp(ColumnDef(
           name = "status",
-          dataType = DataType.Varchar(50),
-          defaultValue = Some("'active'")
+          dataType = DataType.Varchar(50)
         ))
       )
       val rendered = dialect.renderAlterTable(stmt)
       assertTrue(
-        rendered.sql.contains("DEFAULT")
+        rendered.sql.contains("status")
       )
     }
   )

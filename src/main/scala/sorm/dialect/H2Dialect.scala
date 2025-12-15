@@ -176,8 +176,7 @@ object H2Dialect extends Dialect {
     val columnDefs = stmt.columns.map { col =>
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTO_INCREMENT" else ""
-      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
-      s"  ${quoteIdentifier(col.name)} ${renderDataType(col.dataType)}$nullStr$autoIncStr$defaultStr"
+      s"  ${quoteIdentifier(col.name)} ${renderDataType(col.dataType)}$nullStr$autoIncStr"
     }
     sb.append(columnDefs.mkString(",\n"))
 
@@ -211,12 +210,6 @@ object H2Dialect extends Dialect {
   /** 渲染自增属性 */
   override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String =
     if autoIncrement then " AUTO_INCREMENT" else ""
-
-  /** 渲染布尔默认值 */
-  def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
-
-  /** 随机 UUID 函数 */
-  def randomUuidDefault: String = "RANDOM_UUID()"
 
   // ========== H2 特定类型解析 ==========
 

@@ -366,7 +366,7 @@ object QuerySpec extends ZIOSpecDefault {
         insertCount <- query[Product].insertAll(List.empty[Product]).execute
         allProducts <- query[Product].execute
       } yield assertTrue(
-        insertCount >= 0L,  // Could be 0 or 1 depending on defaultValues behavior
+        insertCount >= 0L,  // Could be 0 or 1 depending on database behavior
         allProducts.isEmpty
       )
     },

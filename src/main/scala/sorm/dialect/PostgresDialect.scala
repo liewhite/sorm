@@ -217,8 +217,7 @@ object PostgresDialect extends Dialect {
         // PostgreSQL uses SERIAL/BIGSERIAL instead of AUTO_INCREMENT
         ""  // Type should already be SERIAL
       else ""
-      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
-      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
+      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr"
     }
     sb.append(columnDefs.mkString(",\n"))
 
@@ -253,12 +252,6 @@ object PostgresDialect extends Dialect {
     * PostgreSQL 使用 SERIAL/BIGSERIAL 类型，不需要额外的自增关键字
     */
   override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String = ""
-
-  /** 渲染布尔默认值 */
-  def renderBooleanDefault(b: Boolean): String = if b then "TRUE" else "FALSE"
-
-  /** 随机 UUID 函数 */
-  def randomUuidDefault: String = "gen_random_uuid()"
 
   // ========== PostgreSQL 特定类型解析 ==========
 

@@ -161,16 +161,12 @@ case class CreateTableStmt(
   ifNotExists: Boolean = false
 ) extends Statement
 
-/** 列定义
-  *
-  * defaultValue 存储的是已渲染的 SQL 字符串（如 "CURRENT_TIMESTAMP", "'hello'"）。
-  */
+/** 列定义 */
 case class ColumnDef(
   name: String,
   dataType: DataType,
   nullable: Boolean = true,
-  autoIncrement: Boolean = false,
-  defaultValue: Option[String] = None
+  autoIncrement: Boolean = false
 )
 
 /** DROP TABLE 语句 */

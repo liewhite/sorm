@@ -88,10 +88,6 @@ object SchemaMacro {
     val constructorParams = sym.primaryConstructor.paramSymss.flatten
     val caseFields = sym.caseFields
 
-    // 获取 case class 的伴生对象中的默认值方法
-    val companionMethods = sym.companionModule.methodMembers
-    val defaultMethods = companionMethods.filter(_.name.startsWith("$lessinit$greater$default$"))
-
     constructorParams.zipWithIndex.map { case (param, idx) =>
       val colName = param.annotations.collectFirst {
         case Apply(Select(New(tpt), _), List(Literal(StringConstant(name))))
@@ -127,16 +123,12 @@ object SchemaMacro {
       // 根据注解和类型确定 DataType
       val dataTypeExpr = scalaTypeToDataType(innerType, annotations)
 
-      // 提取默认值并直接渲染为字符串（运行时通过 dialect）
-      val defaultValueExpr = extractDefaultValue(sym, idx, innerType, dialectExpr)
-
       '{
         ColumnDef(
           ${ Expr(colName) },
           $dataTypeExpr,
           ${ Expr(isOption) },
-          ${ Expr(isAutoInc) },
-          $defaultValueExpr
+          ${ Expr(isAutoInc) }
         )
       }
     }
@@ -259,108 +251,6 @@ object SchemaMacro {
       case Apply(Select(New(tpt), _), List(Literal(IntConstant(p)), Literal(IntConstant(s))))
         if tpt.tpe =:= TypeRepr.of[decimal] =>
           '{ DataType.Decimal(${ Expr(p) }, ${ Expr(s) }) }
-    }
-  }
-
-  /** 提取默认值并直接渲染为字符串
-    *
-    * 识别的模式：
-    * - 字面量: "text", 123, true
-    * - Instant.now() -> CurrentTimestamp
-    * - UUID.randomUUID() -> RandomUuid
-    * - 其他复杂表达式 -> None
-    */
-  private def extractDefaultValue(using Quotes)(
-    classSym: quotes.reflect.Symbol,
-    paramIdx: Int,
-    paramType: quotes.reflect.TypeRepr,
-    dialectExpr: Expr[Dialect]
-  ): Expr[Option[String]] = {
-    import quotes.reflect.*
-
-    // 查找默认值方法
-    val defaultMethodName = s"$$lessinit$$greater$$default$$${paramIdx + 1}"
-    val companionModule = classSym.companionModule
-
-    val defaultMethod = companionModule.methodMember(defaultMethodName).headOption
-
-    defaultMethod match {
-      case None => '{ None }
-      case Some(method) =>
-        // 获取默认值的 AST
-        val methodTree = method.tree
-        methodTree match {
-          case DefDef(_, _, _, Some(rhs)) =>
-            analyzeDefaultExpr(rhs, paramType, dialectExpr)
-          case _ =>
-            '{ None }
-        }
-    }
-  }
-
-  /** 分析默认值表达式，直接渲染为 SQL 字符串 */
-  private def analyzeDefaultExpr(using Quotes)(
-    expr: quotes.reflect.Term,
-    paramType: quotes.reflect.TypeRepr,
-    dialectExpr: Expr[Dialect]
-  ): Expr[Option[String]] = {
-    import quotes.reflect.*
-
-    expr match {
-      // 字符串字面量 -> 使用 dialect.renderStringDefault
-      case Literal(StringConstant(s)) =>
-        '{ Some($dialectExpr.renderStringDefault(${ Expr(s) })) }
-
-      // 数值字面量 -> 直接 toString
-      case Literal(IntConstant(i)) =>
-        '{ Some(${ Expr(i.toString) }) }
-
-      case Literal(LongConstant(l)) =>
-        '{ Some(${ Expr(l.toString) }) }
-
-      case Literal(DoubleConstant(d)) =>
-        '{ Some(${ Expr(d.toString) }) }
-
-      case Literal(FloatConstant(f)) =>
-        '{ Some(${ Expr(f.toDouble.toString) }) }
-
-      // 布尔字面量 -> 使用 dialect.renderBooleanDefault
-      case Literal(BooleanConstant(b)) =>
-        '{ Some($dialectExpr.renderBooleanDefault(${ Expr(b) })) }
-
-      // Instant.now() 或 OffsetDateTime.now() 或 ZonedDateTime.now() 或 LocalDateTime.now()
-      case Apply(Select(qualifier, "now"), Nil) =>
-        val qualType = qualifier.tpe.widen
-        if qualType.typeSymbol.fullName.contains("Instant") ||
-           qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
-           qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
-           qualType.typeSymbol.fullName.contains("LocalDateTime") then
-          '{ Some($dialectExpr.currentTimestampDefault) }
-        else
-          '{ None }
-
-      // Instant.now 无括号版本
-      case Select(qualifier, "now") =>
-        val qualType = qualifier.tpe.widen
-        if qualType.typeSymbol.fullName.contains("Instant") ||
-           qualType.typeSymbol.fullName.contains("OffsetDateTime") ||
-           qualType.typeSymbol.fullName.contains("ZonedDateTime") ||
-           qualType.typeSymbol.fullName.contains("LocalDateTime") then
-          '{ Some($dialectExpr.currentTimestampDefault) }
-        else
-          '{ None }
-
-      // UUID.randomUUID()
-      case Apply(Select(qualifier, "randomUUID"), Nil) =>
-        val qualType = qualifier.tpe.widen
-        if qualType.typeSymbol.fullName.contains("UUID") then
-          '{ Some($dialectExpr.randomUuidDefault) }
-        else
-          '{ None }
-
-      // 其他复杂表达式
-      case _ =>
-        '{ None }
     }
   }
 

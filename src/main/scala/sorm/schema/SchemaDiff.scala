@@ -18,40 +18,13 @@ sealed trait SchemaDiff {
 
 object SchemaDiff {
 
-  /** 比较默认值是否相等（规范化后比较）
-    *
-    * 两个 defaultValue 都是已渲染的 SQL 字符串，规范化后比较。
-    * 需要处理不同数据库的格式差异，如：
-    * - PostgreSQL: 'hello'::character varying → 'hello'
-    * - 函数调用的大小写差异
-    */
-  private def defaultValuesEqual(expected: Option[String], actual: Option[String]): Boolean = {
-    (expected, actual) match {
-      case (None, None) => true
-      case (Some(e), Some(a)) =>
-        normalizeDefaultValue(e) == normalizeDefaultValue(a)
-      case _ => false
-    }
-  }
-
-  /** 规范化默认值字符串 */
-  private def normalizeDefaultValue(s: String): String = {
-    var normalized = s.trim.toUpperCase
-    // PostgreSQL 类型后缀: 'value'::type → 'value'
-    normalized = normalized.replaceAll("::[A-Z\\s]+", "")
-    // 移除括号中的时区信息
-    normalized = normalized.replaceAll("\\([^)]*\\)", "")
-    normalized.trim
-  }
-
   /** Convert schema ColumnDef to AST ColumnDef */
   private def schemaColToAst(col: ColumnDef): AstColumnDef =
     AstColumnDef(
       name = col.name,
       dataType = col.dataType,
       nullable = col.nullable,
-      autoIncrement = col.autoIncrement,
-      defaultValue = col.defaultValue  // 都是已渲染的 SQL 字符串
+      autoIncrement = col.autoIncrement
     )
 
   /** Create a new table */
@@ -142,11 +115,6 @@ object SchemaDiff {
     *
     * 比较两个 TableDef 的结构差异，返回需要执行的 DDL 操作列表。
     *
-    * 设计说明：
-    * - Expected schema: defaultValue 已在宏生成时用 dialect 渲染为 SQL 字符串
-    * - Actual schema: defaultValue 是数据库返回的原始字符串
-    * - 比较时: 直接比较字符串（规范化后）
-    *
     * @param expected 预期的表定义（从代码生成）
     * @param actual 实际的表定义（从数据库读取），None 表示表不存在
     */
@@ -169,16 +137,12 @@ object SchemaDiff {
           diffs = diffs :+ AddColumn(expected.name, col)
         }
 
-        // Columns to alter (type, nullability, auto-increment, or defaultValue changed)
+        // Columns to alter (type, nullability, or auto-increment changed)
         expected.columns.filter(c => actualColNames.contains(c.name)).foreach { expectedCol =>
           actualTable.column(expectedCol.name).foreach { actualCol =>
-            // 默认值比较：直接比较字符串（规范化后）
-            val defaultChanged = !defaultValuesEqual(expectedCol.defaultValue, actualCol.defaultValue)
-
             if (expectedCol.dataType != actualCol.dataType ||
                 expectedCol.nullable != actualCol.nullable ||
-                expectedCol.autoIncrement != actualCol.autoIncrement ||
-                defaultChanged) {
+                expectedCol.autoIncrement != actualCol.autoIncrement) {
               diffs = diffs :+ AlterColumn(expected.name, expectedCol)
             }
           }

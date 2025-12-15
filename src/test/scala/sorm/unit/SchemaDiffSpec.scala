@@ -309,14 +309,13 @@ object SchemaDiffSpec extends ZIOSpecDefault {
 
     suite("ColumnDef")(
       test("copy preserves all fields") {
-        val col = ColumnDef("test", DataType.Integer, nullable = false, autoIncrement = true, Some("0"))
+        val col = ColumnDef("test", DataType.Integer, nullable = false, autoIncrement = true)
         val copied = col.copy(name = "test2")
         assertTrue(
           copied.name == "test2",
           copied.dataType == DataType.Integer,
           copied.nullable == false,
-          copied.autoIncrement == true,
-          copied.defaultValue == Some("0")
+          copied.autoIncrement == true
         )
       }
     ),

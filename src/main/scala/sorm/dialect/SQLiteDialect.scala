@@ -220,8 +220,7 @@ object SQLiteDialect extends Dialect {
       val dataTypeStr = renderDataType(col.dataType)
       val nullStr = if col.nullable then "" else " NOT NULL"
       val autoIncStr = if col.autoIncrement then " AUTOINCREMENT" else ""
-      val defaultStr = col.defaultValue.map(dv => s" DEFAULT $dv").getOrElse("")
-      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr$defaultStr"
+      s"  ${quoteIdentifier(col.name)} $dataTypeStr$nullStr$autoIncStr"
     }
     sb.append(columnDefs.mkString(",\n"))
 
@@ -257,13 +256,6 @@ object SQLiteDialect extends Dialect {
     */
   override protected def renderAutoIncrement(autoIncrement: Boolean, dataType: DataType): String =
     if autoIncrement then " AUTOINCREMENT" else ""
-
-  /** 渲染布尔默认值 */
-  def renderBooleanDefault(b: Boolean): String = if b then "1" else "0"  // SQLite uses 1/0 for boolean
-
-  /** 随机 UUID 函数 - SQLite 不支持 */
-  def randomUuidDefault: String =
-    throw new UnsupportedOperationException("SQLite does not support UUID generation. Provide value from application.")
 
   // ========== SQLite 特定类型解析 ==========
 
