@@ -5,6 +5,7 @@ import scala.quoted.*
 import java.time.{LocalDate, LocalDateTime, LocalTime, Instant, OffsetDateTime, ZonedDateTime}
 import java.util.UUID
 import java.math.{BigDecimal => JBigDecimal}
+import scala.NamedTuple.NamedTuple
 
 /** 从 JDBC ResultSet 解码到 Scala 类型
   *
@@ -174,6 +175,16 @@ object Decoder {
       (a, b, c, d, e)
     }
     override def arity: Int = da.arity + db.arity + dc.arity + dd.arity + de.arity
+  }
+
+  // ========== NamedTuple 解码器 ==========
+  // NamedTuple[N, V] 底层就是 V (普通 Tuple)，直接复用 Tuple Decoder
+
+  given [N <: Tuple, V <: Tuple](using dv: Decoder[V]): Decoder[NamedTuple[N, V]] with {
+    def decode(rs: ResultSet, index: Int): NamedTuple[N, V] = {
+      dv.decode(rs, index).asInstanceOf[NamedTuple[N, V]]
+    }
+    override def arity: Int = dv.arity
   }
 
   // ========== Case Class 派生 ==========

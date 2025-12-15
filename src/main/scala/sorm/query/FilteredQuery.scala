@@ -57,8 +57,10 @@ final class FilteredQuery[T <: Product](
 
   // ========== SELECT Operations ==========
 
-  /** Map to different type - projection */
-  inline def map[R](inline f: T => R): MappedQuery[R] =
+  /** Map to different type - projection
+    * 当投影为 tuple 时返回 NamedTuple，字段名来自投影表达式
+    */
+  transparent inline def map[R](inline f: T => R): MappedQuery[?] =
     ${ QueryStepMacro.mapFilteredImpl[T, R]('{ this }, 'f) }
 
   /** Sort by field ascending */

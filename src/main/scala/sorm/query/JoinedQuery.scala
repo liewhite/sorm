@@ -52,8 +52,10 @@ final class JoinedQuery[L <: Product, R <: Product](
   inline def filter(inline p: (L, R) => Boolean): JoinedQuery[L, R] =
     ${ QueryStepMacro.filterJoinedImpl[L, R]('{ this }, 'p) }
 
-  /** Map joined results to different type */
-  inline def map[T](inline f: (L, R) => T): MappedQuery[T] =
+  /** Map joined results to different type
+    * 当投影为 tuple 时返回 NamedTuple，字段名来自投影表达式
+    */
+  transparent inline def map[T](inline f: (L, R) => T): MappedQuery[?] =
     ${ QueryStepMacro.mapJoinedImpl[L, R, T]('{ this }, 'f) }
 
   /** Sort by field */

@@ -39,6 +39,7 @@ object Main extends ZIOAppDefault {
   val query = Query(MySQLDialect)
 
   def run = {
+    val a: (age: Int, name: String) = (25, "Alice")
     val program = for {
       _ <- ZIO.logInfo("========== MySQL SORM Full Test ==========")
 
@@ -46,31 +47,31 @@ object Main extends ZIOAppDefault {
       _ <- ZIO.logInfo("\n[1] Migration - Create table")
       _ <- testMigration
 
-      // // 2. Insert - insert data
-      // _ <- ZIO.logInfo("\n[2] Insert - Insert data")
-      // _ <- testInsert
+      // 2. Insert - insert data
+      _ <- ZIO.logInfo("\n[2] Insert - Insert data")
+      _ <- testInsert
 
-      // // 3. Query - various queries
-      // _ <- ZIO.logInfo("\n[3] Query - Various queries")
-      // _ <- testQuery
+      // 3. Query - various queries
+      _ <- ZIO.logInfo("\n[3] Query - Various queries")
+      _ <- testQuery
 
-      // // 4. Update - update data
-      // _ <- ZIO.logInfo("\n[4] Update - Update data")
-      // _ <- testUpdate
+      // 4. Update - update data
+      _ <- ZIO.logInfo("\n[4] Update - Update data")
+      _ <- testUpdate
 
-      // // 5. Upsert - ON DUPLICATE KEY UPDATE
-      // _ <- ZIO.logInfo("\n[5] Upsert - ON DUPLICATE KEY UPDATE")
-      // _ <- testUpsert
+      // 5. Upsert - ON DUPLICATE KEY UPDATE
+      _ <- ZIO.logInfo("\n[5] Upsert - ON DUPLICATE KEY UPDATE")
+      _ <- testUpsert
 
-      // // 6. Delete - delete data
-      // _ <- ZIO.logInfo("\n[6] Delete - Delete data")
-      // _ <- testDelete
+      // 6. Delete - delete data
+      _ <- ZIO.logInfo("\n[6] Delete - Delete data")
+      _ <- testDelete
 
-      // // 7. Cleanup
-      // _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
-      // _ <- testCleanup
+      // 7. Cleanup
+      _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
+      _ <- testCleanup
 
-      // _ <- ZIO.logInfo("\n========== All tests completed ==========")
+      _ <- ZIO.logInfo("\n========== All tests completed ==========")
     } yield ()
 
     program.provide(
@@ -199,9 +200,15 @@ object Main extends ZIOAppDefault {
     names <- query[TestEntity].map(_.name).execute
     _ <- ZIO.logInfo(s"[3.6] All names: $names")
 
-    // 3.7 Tuple mapping
+    // 3.7 Tuple mapping - 现在返回 NamedTuple，可以用字段名访问
     tuples <- query[TestEntity].map(e => (e.name, e.age)).execute
     _ <- ZIO.logInfo(s"[3.7] Names and ages: $tuples")
+
+    // 3.7.1 NamedTuple 字段访问 - 可以用 .name 和 .age 直接访问
+    _ <- ZIO.logInfo(s"[3.7.1] NamedTuple 字段访问:")
+    _ <- ZIO.foreach(tuples.take(2)) { t =>
+      ZIO.logInfo(s"  - 姓名: ${t.name}, 年龄: ${t.age}")  // 使用字段名访问
+    }
 
     // 3.8 Aggregate - COUNT
     totalCount <- query[TestEntity].count.execute

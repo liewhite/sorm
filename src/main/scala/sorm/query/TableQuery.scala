@@ -64,8 +64,10 @@ final class TableQuery[T <: Product, D <: Dialect](
   inline def where(inline p: T => Boolean): FilteredQuery[T] =
     filter(p)
 
-  /** Map to different type - projection */
-  inline def map[R](inline f: T => R): MappedQuery[R] =
+  /** Map to different type - projection
+    * 当投影为 tuple 时返回 NamedTuple，字段名来自投影表达式
+    */
+  transparent inline def map[R](inline f: T => R): MappedQuery[?] =
     ${ QueryStepMacro.mapTableImpl[T, D, R]('{ this }, 'f) }
 
   /** Sort by field ascending */
