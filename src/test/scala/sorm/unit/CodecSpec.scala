@@ -430,6 +430,233 @@ object CodecSpec extends ZIOSpecDefault {
           rs.next()
           assertTrue(rs.getBigDecimal(1).compareTo(new java.math.BigDecimal("199.50")) == 0)
         }
+      },
+
+      test("encode Long") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (big_int_val) VALUES (?)")
+          Encoder[Long].encode(ps, 1, 9876543210L)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getLong(1) == 9876543210L)
+        }
+      },
+
+      test("encode Short") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (short_val) VALUES (?)")
+          Encoder[Short].encode(ps, 1, 200.toShort)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT short_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getShort(1) == 200.toShort)
+        }
+      },
+
+      test("encode Byte") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (byte_val) VALUES (?)")
+          Encoder[Byte].encode(ps, 1, 100.toByte)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT byte_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getByte(1) == 100.toByte)
+        }
+      },
+
+      test("encode Float") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (float_val) VALUES (?)")
+          Encoder[Float].encode(ps, 1, 1.5f)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT float_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(math.abs(rs.getFloat(1) - 1.5f) < 0.01f)
+        }
+      },
+
+      test("encode Double") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (double_val) VALUES (?)")
+          Encoder[Double].encode(ps, 1, 3.14159)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT double_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(math.abs(rs.getDouble(1) - 3.14159) < 0.0001)
+        }
+      },
+
+      test("encode Boolean") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (bool_val) VALUES (?)")
+          Encoder[Boolean].encode(ps, 1, false)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getBoolean(1) == false)
+        }
+      },
+
+      test("encode UUID") {
+        withConnection { conn =>
+          initDb(conn)
+          val uuid = UUID.fromString("12345678-1234-1234-1234-123456789abc")
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (uuid_val) VALUES (?)")
+          Encoder[UUID].encode(ps, 1, uuid)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getString(1) == "12345678-1234-1234-1234-123456789abc")
+        }
+      },
+
+      test("encode Array[Byte]") {
+        withConnection { conn =>
+          initDb(conn)
+          val bytes = Array[Byte](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (bytes_val) VALUES (?)")
+          Encoder[Array[Byte]].encode(ps, 1, bytes)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT bytes_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          val result = rs.getBytes(1)
+          assertTrue(result.length == 16, result(0) == 1.toByte)
+        }
+      },
+
+      test("encode BigInt") {
+        withConnection { conn =>
+          initDb(conn)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (big_int_val) VALUES (?)")
+          Encoder[BigInt].encode(ps, 1, BigInt("98765432109876543210"))
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getBigDecimal(1).toBigInteger == BigInt("98765432109876543210").bigInteger)
+        }
+      },
+
+      test("encode LocalDate") {
+        withConnection { conn =>
+          initDb(conn)
+          val date = LocalDate.of(2025, 1, 15)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_date_val) VALUES (?)")
+          Encoder[LocalDate].encode(ps, 1, date)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT local_date_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getObject(1, classOf[LocalDate]) == date)
+        }
+      },
+
+      test("encode LocalTime") {
+        withConnection { conn =>
+          initDb(conn)
+          val time = LocalTime.of(10, 30, 45)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_time_val) VALUES (?)")
+          Encoder[LocalTime].encode(ps, 1, time)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT local_time_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getObject(1, classOf[LocalTime]) == time)
+        }
+      },
+
+      test("encode LocalDateTime") {
+        withConnection { conn =>
+          initDb(conn)
+          val datetime = LocalDateTime.of(2025, 1, 15, 10, 30, 45)
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_datetime_val) VALUES (?)")
+          Encoder[LocalDateTime].encode(ps, 1, datetime)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          assertTrue(rs.getObject(1, classOf[LocalDateTime]) == datetime)
+        }
+      },
+
+      test("encode Instant") {
+        withConnection { conn =>
+          initDb(conn)
+          val instant = Instant.parse("2025-01-15T10:30:45Z")
+          val ps = conn.prepareStatement("INSERT INTO test_all_types (local_datetime_val) VALUES (?)")
+          Encoder[Instant].encode(ps, 1, instant)
+          ps.executeUpdate()
+
+          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types ORDER BY id DESC LIMIT 1")
+          rs.next()
+          val result = rs.getTimestamp(1).toInstant
+          assertTrue(result == instant)
+        }
+      }
+    ),
+
+    suite("Encoder - toParam")(
+      test("Int toParam returns IntP") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Int].toParam(42)
+        assertTrue(result == IntP(42))
+      },
+
+      test("Long toParam returns LongP") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Long].toParam(123456789L)
+        assertTrue(result == LongP(123456789L))
+      },
+
+      test("String toParam returns StringP") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[String].toParam("hello")
+        assertTrue(result == StringP("hello"))
+      },
+
+      test("null String toParam returns NullP") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[String].toParam(null)
+        assertTrue(result == NullP)
+      },
+
+      test("Option Some toParam returns inner param") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Option[Int]].toParam(Some(42))
+        assertTrue(result == IntP(42))
+      },
+
+      test("Option None toParam returns NullP") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Option[Int]].toParam(None)
+        assertTrue(result == NullP)
+      },
+
+      test("Boolean true toParam returns BooleanP(true)") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Boolean].toParam(true)
+        assertTrue(result == BooleanP(true))
+      },
+
+      test("Boolean false toParam returns BooleanP(false)") {
+        import sorm.ast.SqlParam.*
+        val result = Encoder[Boolean].toParam(false)
+        assertTrue(result == BooleanP(false))
       }
     ),
 
