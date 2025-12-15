@@ -65,92 +65,10 @@ object QueryStepMacro {
 
   // ========== Map Implementation ==========
 
-  /** Implement map on TableQuery - returns MappedQuery with AST
-    * 当投影为 tuple 时，返回 NamedTuple 类型
-    */
-  def mapTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
-    queryExpr: Expr[TableQuery[T, D]],
-    projectionExpr: Expr[T => R]
-  )(using Quotes): Expr[MappedQuery[?]] = {
-    import quotes.reflect.*
+  // ========== NamedTuple 构建公共方法 ==========
 
-    val schema = readSchema[T]
-
-    // 解析投影，获取数据库字段名和 Scala 字段名
-    val unwrapped = unwrap(projectionExpr.asTerm)
-    val projectionInfo = extractLambda(unwrapped) match {
-      case Some((paramName, body)) =>
-        parseProjectionWithScalaNames(body, paramName, schema)
-      case None =>
-        report.errorAndAbort(s"Cannot parse projection: ${projectionExpr.asTerm.show}")
-    }
-
-    val fieldNames = projectionInfo.dbNames
-    val scalaNames = projectionInfo.scalaNames
-    val fieldNamesExpr = Expr(fieldNames)
-
-    // 检查是否是 tuple 投影（多个字段）
-    if scalaNames.length > 1 then
-      // 构造 NamedTuple 类型
-      buildNamedTupleResult[T, D, R](queryExpr, fieldNamesExpr, scalaNames, schema)
-    else
-      // 单字段投影，直接返回原类型
-      val decoder = Expr.summon[Decoder[R]].getOrElse {
-        report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-      }
-      '{
-        val q = $queryExpr
-        MappedQuery[R](
-          q.getTableName,
-          $fieldNamesExpr,
-          None,
-          $decoder,
-          q.dialect
-        )
-      }
-  }
-
-  /** 构建 NamedTuple 结果的辅助方法 */
-  private def buildNamedTupleResult[T <: Product : Type, D <: Dialect : Type, R: Type](
-    queryExpr: Expr[TableQuery[T, D]],
-    fieldNamesExpr: Expr[List[String]],
-    scalaNames: List[String],
-    schema: TableSchemaInfo
-  )(using Quotes): Expr[MappedQuery[?]] = {
-    import quotes.reflect.*
-
-    // 从 R 类型提取元素类型
-    val rTypeRepr = TypeRepr.of[R]
-    val elemTypes: List[TypeRepr] = rTypeRepr match {
-      case AppliedType(_, args) if rTypeRepr <:< TypeRepr.of[Tuple] =>
-        args
-      case _ =>
-        report.errorAndAbort(s"Expected tuple type, got: ${rTypeRepr.show}")
-    }
-
-    // 构造 NamedTuple 类型: NamedTuple[("name", "age", ...), (String, Int, ...)]
-    val namesType = buildLiteralTupleType(scalaNames)
-    val valuesType = rTypeRepr
-
-    val namedTupleType = TypeRepr.of[scala.NamedTuple.NamedTuple].appliedTo(List(namesType, valuesType))
-
-    namedTupleType.asType match {
-      case '[nt] =>
-        val decoder = Expr.summon[Decoder[nt]].getOrElse {
-          report.errorAndAbort(s"No Decoder found for NamedTuple type ${namedTupleType.show}")
-        }
-        '{
-          val q = $queryExpr
-          MappedQuery[nt](
-            q.getTableName,
-            $fieldNamesExpr,
-            None,
-            $decoder,
-            q.dialect
-          )
-        }
-    }
-  }
+  /** 投影信息：数据库字段名和 Scala 字段名 */
+  private case class ProjectionInfo(dbNames: List[String], scalaNames: List[String])
 
   /** 构建字面量 tuple 类型：("name", "age") */
   private def buildLiteralTupleType(names: List[String])(using Quotes): quotes.reflect.TypeRepr = {
@@ -165,10 +83,40 @@ object QueryStepMacro {
     }
   }
 
-  /** 投影信息：数据库字段名和 Scala 字段名 */
-  private case class ProjectionInfo(dbNames: List[String], scalaNames: List[String])
+  /** 统一的 MappedQuery 构建方法，处理 NamedTuple 或原类型
+    *
+    * @param scalaNames Scala 字段名列表
+    * @param buildQuery 构建器函数：接收类型化的 Decoder 和 Type，返回 MappedQuery 表达式
+    * @tparam R 原始投影类型（如 (String, Int)）
+    */
+  private def buildMappedQueryWithNamedTuple[R: Type](
+    scalaNames: List[String],
+    buildQuery: [T] => (Expr[Decoder[T]], Type[T]) => Expr[MappedQuery[T]]
+  )(using Quotes): Expr[MappedQuery[?]] = {
+    import quotes.reflect.*
 
-  /** 解析投影，同时返回数据库字段名和 Scala 字段名 */
+    if scalaNames.length > 1 then
+      // 多字段投影：构造 NamedTuple 类型
+      val rTypeRepr = TypeRepr.of[R]
+      val namesType = buildLiteralTupleType(scalaNames)
+      val namedTupleType = TypeRepr.of[scala.NamedTuple.NamedTuple].appliedTo(List(namesType, rTypeRepr))
+
+      namedTupleType.asType match {
+        case '[nt] =>
+          val decoder = Expr.summon[Decoder[nt]].getOrElse {
+            report.errorAndAbort(s"No Decoder found for NamedTuple type ${namedTupleType.show}")
+          }
+          buildQuery[nt](decoder, Type.of[nt])
+      }
+    else
+      // 单字段投影：直接返回原类型
+      val decoder = Expr.summon[Decoder[R]].getOrElse {
+        report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
+      }
+      buildQuery[R](decoder, Type.of[R])
+  }
+
+  /** 解析单表投影，同时返回数据库字段名和 Scala 字段名 */
   private def parseProjectionWithScalaNames(using Quotes)(
     body: quotes.reflect.Term,
     paramName: String,
@@ -200,6 +148,41 @@ object QueryStepMacro {
     }
   }
 
+  // ========== Map Implementation ==========
+
+  /** Implement map on TableQuery - returns MappedQuery with AST
+    * 当投影为 tuple 时，返回 NamedTuple 类型
+    */
+  def mapTableImpl[T <: Product : Type, D <: Dialect : Type, R: Type](
+    queryExpr: Expr[TableQuery[T, D]],
+    projectionExpr: Expr[T => R]
+  )(using Quotes): Expr[MappedQuery[?]] = {
+    import quotes.reflect.*
+
+    val schema = readSchema[T]
+
+    // 解析投影，获取数据库字段名和 Scala 字段名
+    val unwrapped = unwrap(projectionExpr.asTerm)
+    val projectionInfo = extractLambda(unwrapped) match {
+      case Some((paramName, body)) =>
+        parseProjectionWithScalaNames(body, paramName, schema)
+      case None =>
+        report.errorAndAbort(s"Cannot parse projection: ${projectionExpr.asTerm.show}")
+    }
+
+    val fieldNamesExpr = Expr(projectionInfo.dbNames)
+
+    buildMappedQueryWithNamedTuple[R](projectionInfo.scalaNames,
+      [U] => (decoder: Expr[Decoder[U]], tpe: Type[U]) => {
+        given Type[U] = tpe
+        '{
+          val q = $queryExpr
+          MappedQuery[U](q.getTableName, $fieldNamesExpr, None, $decoder, q.dialect)
+        }
+      }
+    )
+  }
+
   /** Implement map on FilteredQuery - returns MappedQuery with AST
     * 当投影为 tuple 时，返回 NamedTuple 类型
     */
@@ -220,65 +203,17 @@ object QueryStepMacro {
         report.errorAndAbort(s"Cannot parse projection: ${projectionExpr.asTerm.show}")
     }
 
-    val fieldNames = projectionInfo.dbNames
-    val scalaNames = projectionInfo.scalaNames
-    val fieldNamesExpr = Expr(fieldNames)
+    val fieldNamesExpr = Expr(projectionInfo.dbNames)
 
-    // 检查是否是 tuple 投影（多个字段）
-    if scalaNames.length > 1 then
-      // 构造 NamedTuple 类型
-      buildNamedTupleResultFiltered[T, R](queryExpr, fieldNamesExpr, scalaNames, schema)
-    else
-      // 单字段投影，直接返回原类型
-      val decoder = Expr.summon[Decoder[R]].getOrElse {
-        report.errorAndAbort(s"No Decoder found for type ${Type.show[R]}")
-      }
-      '{
-        val q = $queryExpr
-        MappedQuery[R](
-          q.getTableName,
-          $fieldNamesExpr,
-          Some(q.getCondition),
-          $decoder,
-          q.dialect
-        )
-      }
-  }
-
-  /** 构建 NamedTuple 结果的辅助方法 (FilteredQuery 版本) */
-  private def buildNamedTupleResultFiltered[T <: Product : Type, R: Type](
-    queryExpr: Expr[FilteredQuery[T]],
-    fieldNamesExpr: Expr[List[String]],
-    scalaNames: List[String],
-    schema: TableSchemaInfo
-  )(using Quotes): Expr[MappedQuery[?]] = {
-    import quotes.reflect.*
-
-    // 从 R 类型提取元素类型
-    val rTypeRepr = TypeRepr.of[R]
-
-    // 构造 NamedTuple 类型: NamedTuple[("name", "age", ...), (String, Int, ...)]
-    val namesType = buildLiteralTupleType(scalaNames)
-    val valuesType = rTypeRepr
-
-    val namedTupleType = TypeRepr.of[scala.NamedTuple.NamedTuple].appliedTo(List(namesType, valuesType))
-
-    namedTupleType.asType match {
-      case '[nt] =>
-        val decoder = Expr.summon[Decoder[nt]].getOrElse {
-          report.errorAndAbort(s"No Decoder found for NamedTuple type ${namedTupleType.show}")
-        }
+    buildMappedQueryWithNamedTuple[R](projectionInfo.scalaNames,
+      [U] => (decoder: Expr[Decoder[U]], tpe: Type[U]) => {
+        given Type[U] = tpe
         '{
           val q = $queryExpr
-          MappedQuery[nt](
-            q.getTableName,
-            $fieldNamesExpr,
-            Some(q.getCondition),
-            $decoder,
-            q.dialect
-          )
+          MappedQuery[U](q.getTableName, $fieldNamesExpr, Some(q.getCondition), $decoder, q.dialect)
         }
-    }
+      }
+    )
   }
 
   // ========== SortBy Implementation ==========
@@ -1174,64 +1109,19 @@ object QueryStepMacro {
 
     // Parse projection to get field names from both tables (both db and scala names)
     val projectionInfo = parseJoinProjectionWithScalaNames[L, R, T](projectionExpr, leftSchema, rightSchema)
-    val fieldNames = projectionInfo.dbNames
-    val scalaNames = projectionInfo.scalaNames
-    val fieldNamesExpr = Expr(fieldNames)
+    val fieldNamesExpr = Expr(projectionInfo.dbNames)
 
-    // 检查是否是 tuple 投影（多个字段）
-    if scalaNames.length > 1 then
-      // 构造 NamedTuple 类型
-      buildNamedTupleResultJoined[L, R, T](queryExpr, fieldNamesExpr, scalaNames)
-    else
-      // 单字段投影，直接返回原类型
-      val decoder = Expr.summon[Decoder[T]].getOrElse {
-        report.errorAndAbort(s"No Decoder found for type ${Type.show[T]}")
-      }
-      '{
-        val q = $queryExpr
-        val stmt = q.getStmt
-        val newStmt = stmt.copy(columns = $fieldNamesExpr.map(c => ExprColumn(ColumnRef(c))))
-        MappedQuery.fromStmt[T](
-          newStmt,
-          $decoder,
-          q.dialect
-        )
-      }
-  }
-
-  /** 构建 NamedTuple 结果的辅助方法 (JoinedQuery 版本) */
-  private def buildNamedTupleResultJoined[L <: Product: Type, R <: Product: Type, T: Type](
-    queryExpr: Expr[JoinedQuery[L, R]],
-    fieldNamesExpr: Expr[List[String]],
-    scalaNames: List[String]
-  )(using Quotes): Expr[MappedQuery[?]] = {
-    import quotes.reflect.*
-
-    // 从 T 类型获取值类型
-    val tTypeRepr = TypeRepr.of[T]
-
-    // 构造 NamedTuple 类型: NamedTuple[("name", "total", ...), (String, Int, ...)]
-    val namesType = buildLiteralTupleType(scalaNames)
-    val valuesType = tTypeRepr
-
-    val namedTupleType = TypeRepr.of[scala.NamedTuple.NamedTuple].appliedTo(List(namesType, valuesType))
-
-    namedTupleType.asType match {
-      case '[nt] =>
-        val decoder = Expr.summon[Decoder[nt]].getOrElse {
-          report.errorAndAbort(s"No Decoder found for NamedTuple type ${namedTupleType.show}")
-        }
+    buildMappedQueryWithNamedTuple[T](projectionInfo.scalaNames,
+      [U] => (decoder: Expr[Decoder[U]], tpe: Type[U]) => {
+        given Type[U] = tpe
         '{
           val q = $queryExpr
           val stmt = q.getStmt
           val newStmt = stmt.copy(columns = $fieldNamesExpr.map(c => ExprColumn(ColumnRef(c))))
-          MappedQuery.fromStmt[nt](
-            newStmt,
-            $decoder,
-            q.dialect
-          )
+          MappedQuery.fromStmt[U](newStmt, $decoder, q.dialect)
         }
-    }
+      }
+    )
   }
 
   /** Parse projection fields from JOIN with both db and scala names */
