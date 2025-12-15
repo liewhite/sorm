@@ -1,4 +1,4 @@
-package sorm
+package sorm.unit
 
 import zio.*
 import zio.test.*
@@ -6,7 +6,8 @@ import zio.test.Assertion.*
 import zio.test.TestAspect
 import sorm.codec.{Decoder, Encoder, FieldEncoder}
 import java.sql.{Connection, DriverManager, ResultSet}
-import java.time.Instant
+import java.time.{Instant, LocalDate, LocalDateTime, LocalTime, OffsetDateTime, ZonedDateTime}
+import java.util.UUID
 
 // 测试用 case class
 case class TestUser(
@@ -62,11 +63,43 @@ object CodecSpec extends ZIOSpecDefault {
         created_at TIMESTAMP NOT NULL
       )
     """)
+    // 扩展类型测试表
+    stmt.execute("""
+      CREATE TABLE IF NOT EXISTS test_all_types (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        short_val SMALLINT,
+        byte_val TINYINT,
+        float_val REAL,
+        double_val DOUBLE,
+        bool_val BOOLEAN,
+        uuid_val UUID,
+        bytes_val BINARY(16),
+        local_date_val DATE,
+        local_time_val TIME,
+        local_datetime_val TIMESTAMP,
+        offset_datetime_val TIMESTAMP WITH TIME ZONE,
+        big_int_val DECIMAL(38, 0)
+      )
+    """)
     stmt.execute("DELETE FROM test_users")
     stmt.execute("DELETE FROM test_products")
+    stmt.execute("DELETE FROM test_all_types")
     stmt.execute("INSERT INTO test_users (name, age, email) VALUES ('Alice', 25, 'alice@example.com')")
     stmt.execute("INSERT INTO test_users (name, age, email) VALUES ('Bob', 30, NULL)")
     stmt.execute("INSERT INTO test_products (name, price, created_at) VALUES ('Widget', 99.99, '2024-01-15 10:30:00')")
+    // 插入扩展类型测试数据
+    stmt.execute("""
+      INSERT INTO test_all_types (
+        short_val, byte_val, float_val, double_val, bool_val,
+        uuid_val, bytes_val, local_date_val, local_time_val, local_datetime_val,
+        offset_datetime_val, big_int_val
+      ) VALUES (
+        100, 50, 3.14, 2.718281828, true,
+        '550e8400-e29b-41d4-a716-446655440000', X'0102030405060708090A0B0C0D0E0F10',
+        '2024-06-15', '14:30:00', '2024-06-15 14:30:00',
+        '2024-06-15 14:30:00+08:00', 12345678901234567890
+      )
+    """)
     stmt.close()
   }
 
@@ -125,6 +158,127 @@ object CodecSpec extends ZIOSpecDefault {
           val result = dec.decode(rs, 0)
           // Instant 从 TIMESTAMP 读取，验证非空即可
           assertTrue(result != null)
+        }
+      },
+
+      test("decode Short") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT short_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Short]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == 100.toShort)
+        }
+      },
+
+      test("decode Byte") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT byte_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Byte]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == 50.toByte)
+        }
+      },
+
+      test("decode Float") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT float_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Float]
+          val result = dec.decode(rs, 0)
+          assertTrue(math.abs(result - 3.14f) < 0.01f)
+        }
+      },
+
+      test("decode Double") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT double_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Double]
+          val result = dec.decode(rs, 0)
+          assertTrue(math.abs(result - 2.718281828) < 0.0001)
+        }
+      },
+
+      test("decode Boolean") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT bool_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Boolean]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == true)
+        }
+      },
+
+      test("decode UUID") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT uuid_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[UUID]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == UUID.fromString("550e8400-e29b-41d4-a716-446655440000"))
+        }
+      },
+
+      test("decode Array[Byte]") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT bytes_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[Array[Byte]]
+          val result = dec.decode(rs, 0)
+          assertTrue(result.length == 16, result(0) == 1.toByte)
+        }
+      },
+
+      test("decode BigInt") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT big_int_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[BigInt]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == BigInt("12345678901234567890"))
+        }
+      },
+
+      test("decode LocalDate") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT local_date_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[LocalDate]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == LocalDate.of(2024, 6, 15))
+        }
+      },
+
+      test("decode LocalTime") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT local_time_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[LocalTime]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == LocalTime.of(14, 30, 0))
+        }
+      },
+
+      test("decode LocalDateTime") {
+        withConnection { conn =>
+          initDb(conn)
+          val rs = conn.createStatement().executeQuery("SELECT local_datetime_val FROM test_all_types")
+          rs.next()
+          val dec = Decoder[LocalDateTime]
+          val result = dec.decode(rs, 0)
+          assertTrue(result == LocalDateTime.of(2024, 6, 15, 14, 30, 0))
         }
       }
     ),
