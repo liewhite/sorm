@@ -1,11 +1,12 @@
 package sorm.codec
 
 import java.sql.ResultSet
-import scala.quoted.*
 import java.time.{LocalDate, LocalDateTime, LocalTime, Instant, OffsetDateTime, ZonedDateTime}
 import java.util.UUID
 import java.math.{BigDecimal => JBigDecimal}
 import scala.NamedTuple.NamedTuple
+import scala.deriving.Mirror
+import scala.compiletime.{erasedValue, summonInline}
 
 /** 从 JDBC ResultSet 解码到 Scala 类型
   *
@@ -187,89 +188,34 @@ object Decoder {
     override def arity: Int = dv.arity
   }
 
-  // ========== Case Class 派生 ==========
+  // ========== Case Class 派生 (Mirror) ==========
 
-  /** 编译期派生 case class 的 Decoder */
-  inline given derived[T <: Product]: Decoder[T] = ${ DecoderMacro.deriveCaseClass[T] }
-}
+  /** 编译期派生 case class 的 Decoder
+    *
+    * 使用 Scala 3 Mirror 机制，无需宏
+    */
+  inline given derived[T <: Product](using m: Mirror.ProductOf[T]): Decoder[T] =
+    new Decoder[T] {
+      private val elemDecoders: List[Decoder[?]] = summonDecoders[m.MirroredElemTypes]
+      private val totalArity: Int = elemDecoders.map(_.arity).sum
 
-/** Decoder 宏实现 */
-object DecoderMacro {
-
-  def deriveCaseClass[T <: Product: Type](using Quotes): Expr[Decoder[T]] = {
-    import quotes.reflect.*
-
-    val tpe = TypeRepr.of[T]
-    val sym = tpe.typeSymbol
-
-    if !sym.flags.is(Flags.Case) then
-      report.errorAndAbort(s"${sym.name} must be a case class")
-
-    val fields = sym.caseFields
-
-    // 为每个字段生成解码器调用
-    val fieldDecoders: List[(Symbol, Expr[Decoder[?]])] = fields.map { field =>
-      val fieldType = field.tree match {
-        case vd: ValDef => vd.tpt.tpe
-        case _ => report.errorAndAbort(s"Cannot get type of field ${field.name}")
-      }
-
-      fieldType.asType match {
-        case '[ft] =>
-          val decoder = Expr.summon[Decoder[ft]].getOrElse {
-            report.errorAndAbort(s"No Decoder found for type ${fieldType.show} in field ${field.name}")
-          }
-          (field, decoder)
-      }
-    }
-
-    // 计算总 arity
-    val arityExprs: List[Expr[Int]] = fieldDecoders.map { case (_, dec) =>
-      '{ $dec.arity }
-    }
-
-    // 生成 decode 方法体
-    '{
-      new Decoder[T] {
-        def decode(rs: java.sql.ResultSet, startIndex: Int): T = {
-          var idx = startIndex
-          ${
-            val args = fieldDecoders.map { case (field, decoder) =>
-              val fieldType = field.tree match {
-                case vd: ValDef => vd.tpt.tpe
-                case _ => report.errorAndAbort(s"Cannot get type of field ${field.name}")
-              }
-              fieldType.asType match {
-                case '[ft] =>
-                  val typedDecoder = decoder.asExprOf[Decoder[ft]]
-                  '{
-                    val v = $typedDecoder.decode(rs, idx)
-                    idx += $typedDecoder.arity
-                    v
-                  }
-              }
-            }
-
-            val companion = sym.companionModule
-            val applyMethod = companion.methodMember("apply").head
-
-            // 构建 case class 实例
-            val argExprs = args.map(_.asTerm)
-            val instance = Apply(
-              Select(Ref(companion), applyMethod),
-              argExprs.toList
-            ).asExprOf[T]
-
-            instance
-          }
+      def decode(rs: ResultSet, startIndex: Int): T = {
+        var idx = startIndex
+        val values = elemDecoders.map { dec =>
+          val v = dec.asInstanceOf[Decoder[Any]].decode(rs, idx)
+          idx += dec.arity
+          v
         }
-
-        override def arity: Int = ${
-          arityExprs.foldLeft('{ 0 }) { (acc, expr) =>
-            '{ $acc + $expr }
-          }
-        }
+        m.fromProduct(Tuple.fromArray(values.toArray))
       }
+
+      override def arity: Int = totalArity
     }
-  }
+
+  /** 递归 summon 所有元素类型的 Decoder */
+  private inline def summonDecoders[T <: Tuple]: List[Decoder[?]] =
+    inline erasedValue[T] match {
+      case _: EmptyTuple => Nil
+      case _: (h *: t) => summonInline[Decoder[h]] :: summonDecoders[t]
+    }
 }

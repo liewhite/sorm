@@ -3,7 +3,8 @@ package sorm.codec
 import java.sql.PreparedStatement
 import java.time.{LocalDate, LocalDateTime, LocalTime, Instant, OffsetDateTime, ZonedDateTime}
 import java.util.UUID
-import scala.quoted.*
+import scala.deriving.Mirror
+import scala.compiletime.{constValueTuple, erasedValue, summonInline}
 import sorm.ast.SqlParam
 import sorm.ast.SqlParam.*
 
@@ -132,7 +133,10 @@ object Encoder {
   }
 }
 
-/** 字段编码器 - 用于从 case class 提取字段名和值 */
+/** 字段编码器 - 用于从 case class 提取字段名和值
+  *
+  * 使用 Mirror 机制派生，无需宏
+  */
 trait FieldEncoder[T] {
   /** 获取字段名和编码后的值列表 (类型安全) */
   def fields(value: T): List[(String, SqlParam)]
@@ -141,45 +145,32 @@ trait FieldEncoder[T] {
 object FieldEncoder {
   def apply[T](using enc: FieldEncoder[T]): FieldEncoder[T] = enc
 
-  /** 编译期派生 case class 的 FieldEncoder */
-  inline given derived[T <: Product]: FieldEncoder[T] = ${ FieldEncoderMacro.derive[T] }
-}
+  /** 编译期派生 case class 的 FieldEncoder (Mirror 实现) */
+  inline given derived[T <: Product](using m: Mirror.ProductOf[T]): FieldEncoder[T] =
+    new FieldEncoder[T] {
+      private val labels: List[String] = getLabels[m.MirroredElemLabels]
+      private val encoders: List[Encoder[?]] = summonEncoders[m.MirroredElemTypes]
 
-/** FieldEncoder 宏实现 */
-object FieldEncoderMacro {
-
-  def derive[T <: Product: Type](using Quotes): Expr[FieldEncoder[T]] = {
-    import quotes.reflect.*
-
-    val tpe = TypeRepr.of[T]
-    val sym = tpe.typeSymbol
-
-    if !sym.flags.is(Flags.Case) then
-      report.errorAndAbort(s"${sym.name} must be a case class")
-
-    val caseFields = sym.caseFields
-
-    '{
-      new FieldEncoder[T] {
-        def fields(value: T): List[(String, SqlParam)] = ${
-          val fieldExtractors: List[Expr[(String, SqlParam)]] = caseFields.map { field =>
-            val fieldName = Expr(field.name)
-            val fieldType = field.tree match {
-              case vd: ValDef => vd.tpt.tpe
-              case _ => report.errorAndAbort(s"Cannot get type of field ${field.name}")
-            }
-            fieldType.asType match {
-              case '[ft] =>
-                val encoder = Expr.summon[Encoder[ft]].getOrElse {
-                  report.errorAndAbort(s"No Encoder found for type ${fieldType.show} in field ${field.name}")
-                }
-                val fieldValue = Select('{ value }.asTerm, field).asExprOf[ft]
-                '{ ($fieldName, $encoder.toParam($fieldValue)) }
-            }
-          }
-          Expr.ofList(fieldExtractors)
+      def fields(value: T): List[(String, SqlParam)] = {
+        val tuple = Tuple.fromProductTyped(value)
+        val values = tuple.productIterator.toList
+        labels.zip(encoders.zip(values)).map { case (name, (enc, v)) =>
+          (name, enc.asInstanceOf[Encoder[Any]].toParam(v))
         }
       }
     }
-  }
+
+  /** 递归获取字段名 */
+  private inline def getLabels[T <: Tuple]: List[String] =
+    inline erasedValue[T] match {
+      case _: EmptyTuple => Nil
+      case _: (h *: t) => constValueTuple[h *: EmptyTuple].productElement(0).asInstanceOf[String] :: getLabels[t]
+    }
+
+  /** 递归 summon 所有元素类型的 Encoder */
+  private inline def summonEncoders[T <: Tuple]: List[Encoder[?]] =
+    inline erasedValue[T] match {
+      case _: EmptyTuple => Nil
+      case _: (h *: t) => summonInline[Encoder[h]] :: summonEncoders[t]
+    }
 }
