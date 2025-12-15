@@ -42,6 +42,13 @@ object DslToAstSpec extends ZIOSpecDefault {
     @column("PRICE") price: BigDecimal
   ) derives Decoder, FieldEncoder
 
+  @table("ORDERS")
+  case class Order(
+    @pk @autoIncrement @column("ID") id: Long,
+    @column("USER_ID") userId: Long,
+    @column("TOTAL") total: BigDecimal
+  ) derives Decoder, FieldEncoder
+
   val query = Query.h2
 
   override def spec = suite("DslToAstSpec")(
@@ -399,13 +406,6 @@ object DslToAstSpec extends ZIOSpecDefault {
     // ========== JOIN AST ==========
     suite("JOIN AST")(
       test("join generates JoinClause") {
-        @table("ORDERS")
-        case class Order(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("USER_ID") userId: Long,
-          @column("TOTAL") total: BigDecimal
-        ) derives Decoder, FieldEncoder
-
         val stmt = query[User].join(query[Order]).on((u, o) => u.id == o.userId).stmt
         assertTrue(
           stmt.from.isInstanceOf[JoinClause]
@@ -413,12 +413,6 @@ object DslToAstSpec extends ZIOSpecDefault {
       },
 
       test("leftJoin generates LEFT JoinType") {
-        @table("ORDERS")
-        case class Order(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("USER_ID") userId: Long
-        ) derives Decoder, FieldEncoder
-
         val stmt = query[User].leftJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
         val join = stmt.from.asInstanceOf[JoinClause]
         assertTrue(join.joinType == JoinType.Left)

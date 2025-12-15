@@ -1,5 +1,6 @@
 package sorm.unit
 
+import zio.*
 import zio.test.*
 import zio.test.Assertion.*
 import sorm.ast.*
@@ -439,14 +440,9 @@ object AstToDialectSpec extends ZIOSpecDefault {
           values = List(List(Literal(SqlParam("Alice")))),
           returning = Some(List("id"))
         )
-        val result = try {
-          MySQLDialect.renderInsert(stmt)
-          false
-        } catch {
-          case _: UnsupportedOperationException => true
-          case _: Throwable => false
-        }
-        assertTrue(result)
+        assertZIO(ZIO.attempt(MySQLDialect.renderInsert(stmt)).exit)(
+          fails(isSubtype[UnsupportedOperationException](anything))
+        )
       }
     ),
 
