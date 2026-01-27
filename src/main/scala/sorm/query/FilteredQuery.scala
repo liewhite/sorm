@@ -31,8 +31,8 @@ final class FilteredQuery[T <: Product](
   private[sorm] val columns: List[String],
   private[sorm] val condition: ValueExpr,
   private[sorm] val _decoder: Decoder[T],
-  override val dialect: Dialect
-) extends Executable[T] with Aggregatable[T] {
+  val dialect: Dialect
+) extends Aggregatable[T] {
 
   // ========== Aggregatable Implementation ==========
 
@@ -45,15 +45,19 @@ final class FilteredQuery[T <: Product](
   protected def buildAggResult[R](stmt: SelectStmt, decoder: Decoder[R]): AggregateQuery[R] =
     AggregateQuery(stmt, decoder, dialect)
 
-  // ========== Executable Implementation ==========
+  // ========== Query Properties ==========
 
-  override def stmt: SelectStmt = SelectStmt(
+  def stmt: SelectStmt = SelectStmt(
     columns = columns.map(c => ExprColumn(ColumnRef(c))),
     from = TableRef(tableName),
     where = Some(condition)
   )
 
-  override def decoder: Decoder[T] = _decoder
+  def decoder: Decoder[T] = _decoder
+
+  def sql: String = dialect.render(stmt).sql
+
+  def sqlWithParams: String = dialect.render(stmt).inlinedSQL
 
   // ========== SELECT Operations ==========
 

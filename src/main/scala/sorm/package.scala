@@ -16,6 +16,9 @@ package object sorm {
   // Dialect-specific extension methods
   export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, returningGenerated}
 
+  // Execute type class - unified execution interface
+  export query.Execute.{given, *}
+
   // Query types
   type TableQuery[T <: Product, D <: dialect.Dialect] = query.TableQuery[T, D]
   type FilteredQuery[T <: Product] = query.FilteredQuery[T]

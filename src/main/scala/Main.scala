@@ -5,6 +5,7 @@ import sorm.dialect.MySQLDialect
 import sorm.connection.{DbContext, ConnectionPool, PoolConfig}
 import sorm.action.DialectExtensions.onDuplicateKeyUpdate
 import sorm.schema.SchemaOps
+import sorm.query.Execute.{execute, executeSingle, executeOption}
 import zio.*
 import java.sql.SQLException
 import java.time.Instant
@@ -30,9 +31,9 @@ case class TestEntity(
 object Main extends ZIOAppDefault {
   // MySQL connection config
   val poolConfig = PoolConfig(
-    jdbcUrl = "jdbc:mysql://localhost:3306/localtest?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
+    jdbcUrl = "jdbc:mysql://localhost:3306/test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
     username = "root",
-    password = ""
+    password = "123456"
   )
 
   // Create MySQL Query instance - 类型自动推导为 Query[MySQLDialect.type]
@@ -68,8 +69,8 @@ object Main extends ZIOAppDefault {
       _ <- testDelete
 
       // 7. Cleanup
-      _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
-      _ <- testCleanup
+      // _ <- ZIO.logInfo("\n[7] Cleanup - Drop test table")
+      // _ <- testCleanup
 
       _ <- ZIO.logInfo("\n========== All tests completed ==========")
     } yield ()

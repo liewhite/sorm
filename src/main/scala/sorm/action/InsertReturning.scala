@@ -2,11 +2,7 @@ package sorm.action
 
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
-import sorm.query.QueryExecutor
-import zio.*
-import java.sql.SQLException
 
 /** InsertReturning - represents an INSERT with RETURNING clause
   *
@@ -26,14 +22,6 @@ final class InsertReturning[R](
 
   /** Get SQL with inlined parameters */
   def sqlWithParams: String = dialect.renderInsert(_stmt).inlinedSQL
-
-  /** Execute insert and return the generated value */
-  def execute: ZIO[DbContext[Dialect], SQLException, R] =
-    QueryExecutor.executeInsertReturning(_stmt, _decoder)
-
-  /** Execute insert and return the generated value as Option */
-  def executeOption: ZIO[DbContext[Dialect], SQLException, Option[R]] =
-    QueryExecutor.executeInsertReturningOption(_stmt, _decoder)
 
   // ========== Internal Accessors ==========
 

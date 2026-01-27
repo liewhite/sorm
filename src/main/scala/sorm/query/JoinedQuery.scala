@@ -29,14 +29,14 @@ final class JoinedQuery[L <: Product, R <: Product](
   private[sorm] val rightDecoder: Decoder[R],
   private[sorm] val leftColumns: List[String],
   private[sorm] val rightColumns: List[String],
-  override val dialect: Dialect
-) extends Executable[(L, R)] {
+  val dialect: Dialect
+) {
 
-  // ========== Executable Implementation ==========
+  // ========== Query Properties ==========
 
-  override def stmt: SelectStmt = _stmt
+  def stmt: SelectStmt = _stmt
 
-  override def decoder: Decoder[(L, R)] = new Decoder[(L, R)] {
+  def decoder: Decoder[(L, R)] = new Decoder[(L, R)] {
     override def arity: Int = leftDecoder.arity + rightDecoder.arity
 
     override def decode(rs: java.sql.ResultSet, offset: Int): (L, R) = {
@@ -45,6 +45,10 @@ final class JoinedQuery[L <: Product, R <: Product](
       (left, right)
     }
   }
+
+  def sql: String = dialect.render(stmt).sql
+
+  def sqlWithParams: String = dialect.render(stmt).inlinedSQL
 
   // ========== SELECT Operations ==========
 

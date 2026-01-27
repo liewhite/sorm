@@ -1,13 +1,8 @@
 package sorm.action
 
 import sorm.ast.*
-import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
-import sorm.query.QueryExecutor
 import sorm.`macro`.QueryStepMacro
-import zio.*
-import java.sql.SQLException
 
 /** InsertAction - represents an INSERT operation
   *
@@ -32,11 +27,6 @@ final class InsertAction[T <: Product, D <: Dialect](
   def sqlWithParams: String =
     if isNoOp then "-- no-op (empty batch)"
     else dialect.renderInsert(_stmt).inlinedSQL
-
-  /** Execute insert and return affected row count */
-  def execute: ZIO[DbContext[Dialect], SQLException, Long] =
-    if isNoOp then ZIO.succeed(0L)
-    else QueryExecutor.executeInsert(_stmt)
 
   /** Get returning columns */
   def getReturningColumns: Option[List[String]] = _stmt.returning

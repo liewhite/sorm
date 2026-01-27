@@ -23,14 +23,18 @@ import java.sql.SQLException
 final class LimitedQuery[T](
   private[sorm] val _stmt: SelectStmt,
   private[sorm] val _decoder: Decoder[T],
-  override val dialect: Dialect
-) extends Executable[T] {
+  val dialect: Dialect
+) {
 
-  // ========== Executable Implementation ==========
+  // ========== Query Properties ==========
 
-  override def stmt: SelectStmt = _stmt
+  def stmt: SelectStmt = _stmt
 
-  override def decoder: Decoder[T] = _decoder
+  def decoder: Decoder[T] = _decoder
+
+  def sql: String = dialect.render(stmt).sql
+
+  def sqlWithParams: String = dialect.render(stmt).inlinedSQL
 
   // ========== SELECT Operations ==========
 

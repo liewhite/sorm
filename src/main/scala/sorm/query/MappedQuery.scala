@@ -25,14 +25,18 @@ import java.sql.SQLException
 final class MappedQuery[R](
   private val baseStmt: SelectStmt,
   private[sorm] val _decoder: Decoder[R],
-  override val dialect: Dialect
-) extends Executable[R] {
+  val dialect: Dialect
+) {
 
-  // ========== Executable Implementation ==========
+  // ========== Query Properties ==========
 
-  override def stmt: SelectStmt = baseStmt
+  def stmt: SelectStmt = baseStmt
 
-  override def decoder: Decoder[R] = _decoder
+  def decoder: Decoder[R] = _decoder
+
+  def sql: String = dialect.render(stmt).sql
+
+  def sqlWithParams: String = dialect.render(stmt).inlinedSQL
 
   // ========== SELECT Operations ==========
 

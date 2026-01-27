@@ -1,11 +1,7 @@
 package sorm.action
 
 import sorm.ast.*
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
-import sorm.query.QueryExecutor
-import zio.*
-import java.sql.SQLException
 
 /** UpdateAction - represents an UPDATE operation
   *
@@ -24,9 +20,6 @@ final class UpdateAction[T](
 
   /** Get SQL with inlined parameters */
   def sqlWithParams: String = dialect.renderUpdate(_stmt).inlinedSQL
-
-  /** Execute update and return affected row count */
-  def execute: ZIO[DbContext[Dialect], SQLException, Long] = QueryExecutor.executeUpdate(_stmt)
 
   // ========== Internal Accessors ==========
 

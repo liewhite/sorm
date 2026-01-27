@@ -2,11 +2,8 @@ package sorm.query
 
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.`macro`.AggregateMacro
-import zio.*
-import java.sql.SQLException
 
 /** GroupedAggregateQuery - result of grouped aggregate operations
   *
@@ -32,10 +29,6 @@ final class GroupedAggregateQuery[R](
 
   /** Get SQL with inlined parameters */
   def sqlWithParams: String = dialect.render(_stmt).inlinedSQL
-
-  /** Execute and return the list of grouped aggregate values */
-  def execute: ZIO[DbContext[Dialect], SQLException, List[R]] =
-    QueryExecutor.executeGroupedAggregate(_stmt, _decoder)
 
   /** Add type-safe HAVING clause
     *
