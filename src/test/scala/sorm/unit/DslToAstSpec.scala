@@ -416,6 +416,12 @@ object DslToAstSpec extends ZIOSpecDefault {
         val stmt = query[User].leftJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
         val join = stmt.from.asInstanceOf[JoinClause]
         assertTrue(join.joinType == JoinType.Left)
+      },
+
+      test("rightJoin generates RIGHT JoinType") {
+        val stmt = query[User].rightJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
+        val join = stmt.from.asInstanceOf[JoinClause]
+        assertTrue(join.joinType == JoinType.Right)
       }
     )
   )

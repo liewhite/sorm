@@ -8,7 +8,7 @@ import sorm.codec.{Decoder, Encoder, FieldEncoder}
 import sorm.ast.SqlParam
 import sorm.ast.SqlParam.*
 import java.sql.{Connection, ResultSet, Statement}
-import java.time.{Instant, LocalDate, LocalDateTime, LocalTime}
+import java.time.{Instant, LocalDate, LocalDateTime, LocalTime, OffsetDateTime, ZonedDateTime, ZoneOffset, ZoneId}
 import java.util.UUID
 import javax.sql.DataSource
 import org.h2.jdbcx.JdbcDataSource
@@ -56,6 +56,8 @@ object CodecSpec extends ZIOSpecDefault {
               local_date_val DATE,
               local_time_val TIME,
               local_datetime_val TIMESTAMP,
+              offset_datetime_val TIMESTAMP WITH TIME ZONE,
+              zoned_datetime_val TIMESTAMP WITH TIME ZONE,
               big_int_val DECIMAL(38, 0),
               optional_val VARCHAR(255)
             )
@@ -67,13 +69,15 @@ object CodecSpec extends ZIOSpecDefault {
               int_val, long_val, string_val, decimal_val,
               short_val, byte_val, float_val, double_val, bool_val,
               uuid_val, bytes_val, instant_val, local_date_val,
-              local_time_val, local_datetime_val, big_int_val, optional_val
+              local_time_val, local_datetime_val, offset_datetime_val, zoned_datetime_val,
+              big_int_val, optional_val
             ) VALUES (
               42, 9876543210, 'hello', 123.45678901,
               100, 50, 3.14, 2.718281828, true,
               '550e8400-e29b-41d4-a716-446655440000', X'0102030405060708090A0B0C0D0E0F10',
               '2024-06-15 14:30:00', '2024-06-15', '14:30:00',
-              '2024-06-15 14:30:00', 12345678901234567890, 'some value'
+              '2024-06-15 14:30:00', '2024-06-15 14:30:00+08:00', '2024-06-15 14:30:00+08:00',
+              12345678901234567890, 'some value'
             )
           """)
           // 插入一行包含 NULL 的测试数据
@@ -216,6 +220,20 @@ object CodecSpec extends ZIOSpecDefault {
         withQuery("SELECT big_int_val FROM codec_test WHERE int_val = 42") { rs =>
           val value = Decoder[BigInt].decode(rs, 0)
           assertTrue(value == BigInt("12345678901234567890"))
+        }
+      },
+
+      test("OffsetDateTime") {
+        withQuery("SELECT offset_datetime_val FROM codec_test WHERE int_val = 42") { rs =>
+          val value = Decoder[OffsetDateTime].decode(rs, 0)
+          assertTrue(value != null)
+        }
+      },
+
+      test("ZonedDateTime") {
+        withQuery("SELECT zoned_datetime_val FROM codec_test WHERE int_val = 42") { rs =>
+          val value = Decoder[ZonedDateTime].decode(rs, 0)
+          assertTrue(value != null)
         }
       },
 
@@ -400,6 +418,38 @@ object CodecSpec extends ZIOSpecDefault {
             assertTrue(value == instant)
           }.get
         }
+      },
+
+      test("OffsetDateTime") {
+        withConnection { conn =>
+          Using.Manager { use =>
+            val odt = OffsetDateTime.of(2025, 1, 15, 10, 30, 45, 0, ZoneOffset.ofHours(8))
+            val ps = use(conn.prepareStatement("INSERT INTO codec_test (offset_datetime_val) VALUES (?)"))
+            Encoder[OffsetDateTime].encode(ps, 1, odt)
+            ps.executeUpdate()
+            val stmt = use(conn.createStatement())
+            val rs = use(stmt.executeQuery("SELECT offset_datetime_val FROM codec_test ORDER BY id DESC LIMIT 1"))
+            rs.next()
+            val value = rs.getObject(1, classOf[OffsetDateTime])
+            assertTrue(value != null)
+          }.get
+        }
+      },
+
+      test("ZonedDateTime") {
+        withConnection { conn =>
+          Using.Manager { use =>
+            val zdt = ZonedDateTime.of(2025, 1, 15, 10, 30, 45, 0, ZoneId.of("Asia/Shanghai"))
+            val ps = use(conn.prepareStatement("INSERT INTO codec_test (zoned_datetime_val) VALUES (?)"))
+            Encoder[ZonedDateTime].encode(ps, 1, zdt)
+            ps.executeUpdate()
+            val stmt = use(conn.createStatement())
+            val rs = use(stmt.executeQuery("SELECT zoned_datetime_val FROM codec_test ORDER BY id DESC LIMIT 1"))
+            rs.next()
+            val value = rs.getObject(1, classOf[OffsetDateTime])
+            assertTrue(value != null)
+          }.get
+        }
       }
     ),
 
@@ -440,6 +490,16 @@ object CodecSpec extends ZIOSpecDefault {
       test("BigDecimal -> BigDecimalP") {
         val bd = BigDecimal("123.45")
         assertTrue(Encoder[BigDecimal].toParam(bd) == BigDecimalP(bd.bigDecimal))
+      },
+
+      test("OffsetDateTime -> OffsetDateTimeP") {
+        val odt = OffsetDateTime.of(2025, 1, 15, 10, 30, 45, 0, ZoneOffset.ofHours(8))
+        assertTrue(Encoder[OffsetDateTime].toParam(odt) == OffsetDateTimeP(odt))
+      },
+
+      test("ZonedDateTime -> OffsetDateTimeP") {
+        val zdt = ZonedDateTime.of(2025, 1, 15, 10, 30, 45, 0, ZoneId.of("Asia/Shanghai"))
+        assertTrue(Encoder[ZonedDateTime].toParam(zdt) == OffsetDateTimeP(zdt.toOffsetDateTime))
       }
     ),
 

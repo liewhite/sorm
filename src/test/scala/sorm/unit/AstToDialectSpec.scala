@@ -493,6 +493,160 @@ object AstToDialectSpec extends ZIOSpecDefault {
       }*
     ),
 
+    // ========== ALTER TABLE 渲染测试 ==========
+    suite("ALTER TABLE rendering")(
+      dialects.flatMap { case (dialectName, dialect) =>
+        List(
+          test(s"$dialectName: ADD COLUMN") {
+            val stmt = AlterTableStmt(
+              table = "users",
+              operation = AddColumnOp(ColumnDef("email", DataType.Varchar(255), nullable = true))
+            )
+            val sql = dialect.renderAlterTable(stmt).sql
+            assertTrue(
+              sql.contains("ALTER TABLE"),
+              sql.contains("ADD")
+            )
+          },
+
+          test(s"$dialectName: DROP COLUMN") {
+            val stmt = AlterTableStmt(
+              table = "users",
+              operation = DropColumnOp("email")
+            )
+            val sql = dialect.renderAlterTable(stmt).sql
+            assertTrue(
+              sql.contains("ALTER TABLE"),
+              sql.contains("DROP")
+            )
+          }
+        )
+      }*
+    ),
+
+    // ========== DROP TABLE 渲染测试 ==========
+    suite("DROP TABLE rendering")(
+      dialects.flatMap { case (dialectName, dialect) =>
+        List(
+          test(s"$dialectName: DROP TABLE") {
+            val stmt = DropTableStmt(table = "users")
+            val sql = dialect.renderDropTable(stmt).sql
+            assertTrue(sql.contains("DROP TABLE"))
+          },
+
+          test(s"$dialectName: DROP TABLE IF EXISTS") {
+            val stmt = DropTableStmt(table = "users", ifExists = true)
+            val sql = dialect.renderDropTable(stmt).sql
+            assertTrue(
+              sql.contains("DROP TABLE"),
+              sql.contains("IF EXISTS")
+            )
+          }
+        )
+      }*
+    ),
+
+    // ========== CREATE INDEX 渲染测试 ==========
+    suite("CREATE INDEX rendering")(
+      dialects.flatMap { case (dialectName, dialect) =>
+        List(
+          test(s"$dialectName: CREATE INDEX") {
+            val stmt = CreateIndexStmt(
+              name = "idx_users_email",
+              table = "users",
+              columns = List("email")
+            )
+            val sql = dialect.renderCreateIndex(stmt).sql
+            assertTrue(
+              sql.contains("CREATE INDEX"),
+              sql.contains("idx_users_email")
+            )
+          },
+
+          test(s"$dialectName: CREATE UNIQUE INDEX") {
+            val stmt = CreateIndexStmt(
+              name = "idx_users_email_unique",
+              table = "users",
+              columns = List("email"),
+              unique = true
+            )
+            val sql = dialect.renderCreateIndex(stmt).sql
+            assertTrue(
+              sql.contains("CREATE UNIQUE INDEX")
+            )
+          }
+        )
+      }*
+    ),
+
+    // ========== DROP INDEX 渲染测试 ==========
+    suite("DROP INDEX rendering")(
+      dialects.flatMap { case (dialectName, dialect) =>
+        List(
+          test(s"$dialectName: DROP INDEX") {
+            val stmt = DropIndexStmt(
+              name = "idx_users_email",
+              table = if (dialectName == "MySQL") Some("users") else None
+            )
+            val sql = dialect.renderDropIndex(stmt).sql
+            assertTrue(sql.contains("DROP INDEX"))
+          }
+        )
+      }*
+    ),
+
+    // ========== 算术表达式渲染测试 ==========
+    suite("Arithmetic expression rendering")(
+      dialects.flatMap { case (dialectName, dialect) =>
+        List(
+          test(s"$dialectName: ADD expression") {
+            val stmt = SelectStmt(
+              columns = List(ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Add, Literal(SqlParam(10))))),
+              from = TableRef("products")
+            )
+            val sql = dialect.renderSelect(stmt).sql
+            assertTrue(sql.contains("+"))
+          },
+
+          test(s"$dialectName: SUB expression") {
+            val stmt = SelectStmt(
+              columns = List(ExprColumn(BinaryOp(ColumnRef("price"), BinaryOperator.Sub, Literal(SqlParam(5))))),
+              from = TableRef("products")
+            )
+            val sql = dialect.renderSelect(stmt).sql
+            assertTrue(sql.contains("-"))
+          },
+
+          test(s"$dialectName: MUL expression") {
+            val stmt = SelectStmt(
+              columns = List(ExprColumn(BinaryOp(ColumnRef("quantity"), BinaryOperator.Mul, ColumnRef("price")))),
+              from = TableRef("orders")
+            )
+            val sql = dialect.renderSelect(stmt).sql
+            assertTrue(sql.contains("*"))
+          },
+
+          test(s"$dialectName: DIV expression") {
+            val stmt = SelectStmt(
+              columns = List(ExprColumn(BinaryOp(ColumnRef("total"), BinaryOperator.Div, Literal(SqlParam(2))))),
+              from = TableRef("orders")
+            )
+            val sql = dialect.renderSelect(stmt).sql
+            assertTrue(sql.contains("/"))
+          },
+
+          test(s"$dialectName: MOD expression") {
+            val stmt = SelectStmt(
+              columns = List(ExprColumn(BinaryOp(ColumnRef("id"), BinaryOperator.Mod, Literal(SqlParam(2))))),
+              from = TableRef("users")
+            )
+            val sql = dialect.renderSelect(stmt).sql
+            assertTrue(sql.contains("%"))
+          }
+        )
+      }*
+    ),
+
     // ========== RenderedSQL utilities ==========
     suite("RenderedSQL utilities")(
       test("inlinedSQL replaces placeholders") {
