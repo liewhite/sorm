@@ -1,7 +1,7 @@
 package sorm.unit
 
 import munit.FunSuite
-import sorm.query.Query
+import sorm.query.DBContext
 import sorm.annotation.{table, column, pk, autoIncrement, index}
 import sorm.codec.Decoder
 import sorm.ast.DataType
@@ -23,7 +23,7 @@ import sorm.ast.DataType
  */
 class SchemaDeriveSpec extends FunSuite {
 
-  val query = Query.h2
+  val ctx = DBContext.h2
 
   // ========== @table 注解测试 ==========
 
@@ -31,14 +31,14 @@ class SchemaDeriveSpec extends FunSuite {
     @table("CUSTOM_TABLE")
     case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("CUSTOM_TABLE"))
   }
 
   test("@table annotation - without @table uses snake_case of class name") {
     case class MyEntity(@pk @column("ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[MyEntity]
+    val ddl = ctx.createTableDDL[MyEntity]
     assert(ddl.toUpperCase.contains("MY_ENTITY"))
   }
 
@@ -48,7 +48,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("T1")
     case class Entity(@pk @column("CUSTOM_ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("CUSTOM_ID"))
   }
 
@@ -56,7 +56,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("T2")
     case class Entity(@pk myField: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("MY_FIELD"))
   }
 
@@ -66,7 +66,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("PK_TEST")
     case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("PRIMARY KEY"))
   }
 
@@ -74,7 +74,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("NO_PK_TEST")
     case class Entity(@column("ID") id: Long, @column("NAME") name: String) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(!ddl.toUpperCase.contains("PRIMARY KEY"))
   }
 
@@ -84,7 +84,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("AI_TEST")
     case class Entity(@pk @autoIncrement @column("ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("AUTO_INCREMENT"))
   }
 
@@ -92,7 +92,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("NO_AI_TEST")
     case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(!ddl.toUpperCase.contains("AUTO_INCREMENT"))
   }
 
@@ -102,7 +102,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("COL") col: Long) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("BIGINT"))
   }
 
@@ -110,7 +110,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: Int) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("INTEGER"))
   }
 
@@ -118,7 +118,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: String) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("VARCHAR"))
   }
 
@@ -126,7 +126,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: BigDecimal) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("DECIMAL"))
   }
 
@@ -134,7 +134,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: Boolean) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("BOOLEAN"))
   }
 
@@ -142,7 +142,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: Double) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("DOUBLE"))
   }
 
@@ -150,7 +150,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("TYPE_TEST")
     case class Entity(@pk @column("ID") id: Long, @column("COL") col: Float) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     // Float may be promoted to DOUBLE or remain as REAL/FLOAT
     assert(
       ddl.toUpperCase.contains("DOUBLE") ||
@@ -166,7 +166,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("COL") col: java.time.Instant
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("TIMESTAMP"))
   }
 
@@ -177,7 +177,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("COL") col: java.util.UUID
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("UUID"))
   }
 
@@ -188,7 +188,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("COL") col: Array[Byte]
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(
       ddl.toUpperCase.contains("BINARY") ||
       ddl.toUpperCase.contains("BLOB") ||
@@ -205,7 +205,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("OPT_COL") optCol: Option[String]
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     // Option 字段不应该有 NOT NULL
     // OPT_COL 行不应该包含 "NOT NULL"
     val lines = ddl.split("\n").map(_.trim)
@@ -221,7 +221,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("REQ_COL") reqCol: String
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     // 非 Option 字段应该有 NOT NULL
     assert(ddl.toUpperCase.contains("NOT NULL"))
   }
@@ -237,7 +237,7 @@ class SchemaDeriveSpec extends FunSuite {
       @column("EMAIL") email: Option[String]
     ) derives Decoder
 
-    val ddl = query.createTableDDL[Entity]
+    val ddl = ctx.createTableDDL[Entity]
     assert(ddl.toUpperCase.contains("ID"))
     assert(ddl.toUpperCase.contains("NAME"))
     assert(ddl.toUpperCase.contains("AGE"))
@@ -252,7 +252,7 @@ class SchemaDeriveSpec extends FunSuite {
     @table("PREVIEW_TEST")
     case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-    val ddls = query.preview[Entity]
+    val ddls = ctx.preview[Entity]
     assert(ddls.nonEmpty)
     assert(ddls.head.toUpperCase.contains("CREATE TABLE"))
   }

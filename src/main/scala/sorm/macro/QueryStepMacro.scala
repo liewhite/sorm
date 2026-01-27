@@ -17,8 +17,8 @@ object QueryStepMacro {
 
   // ========== TableQuery Creation ==========
 
-  /** Implement query[T] - generates TableQuery[T, D] with AST */
-  def queryImpl[T <: Product: Type, D <: Dialect: Type](dialectExpr: Expr[D])(using Quotes): Expr[TableQuery[T, D]] = {
+  /** Implement table[T] - generates TableQuery[T, D] with AST */
+  def tableImpl[T <: Product: Type, D <: Dialect: Type](dialectExpr: Expr[D])(using Quotes): Expr[TableQuery[T, D]] = {
     import quotes.reflect.*
 
     val schema = readSchema[T]

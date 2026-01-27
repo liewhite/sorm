@@ -10,33 +10,34 @@ import sorm.`macro`.QueryStepMacro
 import sorm.schema.{MigrationResult, SchemaMacro, TableDef}
 import java.sql.{Connection, SQLException}
 
-/** Query Builder - 自带连接池的查询入口
+/** DBContext - 数据库上下文，包含连接池和方言
   *
   * @tparam D Dialect 类型参数，用于编译时类型安全
   *
   * 使用示例:
   * {{{
-  * val query = Query(PoolConfig.h2InMemory("test"), H2Dialect)
+  * val ctx = DBContext(PoolConfig.h2InMemory("test"), H2Dialect)
   * try {
-  *   // DSL 构建查询，execute 在 Query 上调用
-  *   query.execute(query[User].filter(_.age > 18))  // Either[SQLException, List[User]]
+  *   // DSL 构建查询，execute 执行
+  *   ctx.execute(ctx.table[User].filter(_.age > 18))  // Either[SQLException, List[User]]
+  *   ctx.executeSingle(ctx.table[User].filter(_.id == 1L))  // Either[SQLException, User]
   * } finally {
-  *   query.close()
+  *   ctx.close()
   * }
   *
-  * // 或使用 Using 模式
-  * Query.using(PoolConfig.h2InMemory("test"), H2Dialect) { query =>
-  *   query.execute(query[User].filter(_.age > 18))
+  * // 或使用 using 模式
+  * DBContext.using(PoolConfig.h2InMemory("test"), H2Dialect) { ctx =>
+  *   ctx.execute(ctx.table[User].filter(_.age > 18))
   * }
   * }}}
   */
-class Query[D <: Dialect] private[query] (
+class DBContext[D <: Dialect] private[query] (
   val dialect: D,
   private val dataSource: AgroalDataSource
 ) extends AutoCloseable {
 
-  /** Query 入口 - 编译时展开为 TableQuery[T, D] */
-  inline def apply[T <: Product]: TableQuery[T, D] = ${ QueryStepMacro.queryImpl[T, D]('{ dialect }) }
+  /** Table 入口 - 编译时展开为 TableQuery[T, D] */
+  inline def table[T <: Product]: TableQuery[T, D] = ${ QueryStepMacro.tableImpl[T, D]('{ dialect }) }
 
   /** 原始 SQL 查询 */
   def raw[T: Decoder](sql: String, params: List[SqlParam] = Nil): RawQuery[T] =
@@ -44,7 +45,7 @@ class Query[D <: Dialect] private[query] (
 
   // ========== Execute Methods ==========
 
-  /** 执行查询/操作 */
+  /** 执行查询/操作，返回类型由 Execute 类型类自动推导 */
   def execute[Op](op: Op)(using e: Execute[Op]): Either[SQLException, e.Result] =
     e.run(op, this)
 
@@ -73,13 +74,13 @@ class Query[D <: Dialect] private[query] (
     }
 
   /** 在事务中执行操作 */
-  def transaction[A](block: Query[D] => Either[SQLException, A]): Either[SQLException, A] = {
+  def transaction[A](block: DBContext[D] => Either[SQLException, A]): Either[SQLException, A] = {
     try {
       val conn = dataSource.getConnection()
       conn.setAutoCommit(false)
       try {
-        val txQuery = Query.transactional(dialect, conn)
-        block(txQuery) match {
+        val txCtx = DBContext.transactional(dialect, conn)
+        block(txCtx) match {
           case Right(a) =>
             conn.commit()
             Right(a)
@@ -130,24 +131,24 @@ class Query[D <: Dialect] private[query] (
   def close(): Unit = dataSource.close()
 }
 
-object Query {
+object DBContext {
 
-  /** 创建 Query - 从配置创建连接池 */
-  def apply[D <: Dialect](config: PoolConfig, dialect: D): Query[D] = {
+  /** 创建 DBContext - 从配置创建连接池 */
+  def apply[D <: Dialect](config: PoolConfig, dialect: D): DBContext[D] = {
     val ds = ConnectionPool.create(config)
-    new Query[D](dialect, ds)
+    new DBContext[D](dialect, ds)
   }
 
   /** Using 模式 - 自动管理连接池生命周期 */
-  def using[D <: Dialect, A](config: PoolConfig, dialect: D)(block: Query[D] => A): A = {
-    val query = apply(config, dialect)
-    try block(query)
-    finally query.close()
+  def using[D <: Dialect, A](config: PoolConfig, dialect: D)(block: DBContext[D] => A): A = {
+    val ctx = apply(config, dialect)
+    try block(ctx)
+    finally ctx.close()
   }
 
-  /** 事务专用 Query（复用连接） */
-  private[query] def transactional[D <: Dialect](dialect: D, conn: Connection): Query[D] = {
-    new Query[D](dialect, null) {
+  /** 事务专用 DBContext（复用连接） */
+  private[query] def transactional[D <: Dialect](dialect: D, conn: Connection): DBContext[D] = {
+    new DBContext[D](dialect, null) {
       override private[sorm] def withConnection[A](f: Connection => A): Either[SQLException, A] =
         try Right(f(conn))
         catch { case e: SQLException => Left(e) }
@@ -157,9 +158,9 @@ object Query {
   }
 
   // 便捷构造器
-  def h2(config: PoolConfig): Query[H2Dialect.type] = apply(config, H2Dialect)
-  def h2InMemory(dbName: String = "test"): Query[H2Dialect.type] = apply(PoolConfig.h2InMemory(dbName), H2Dialect)
+  def h2(config: PoolConfig): DBContext[H2Dialect.type] = apply(config, H2Dialect)
+  def h2InMemory(dbName: String = "test"): DBContext[H2Dialect.type] = apply(PoolConfig.h2InMemory(dbName), H2Dialect)
 
   /** 默认 H2 内存数据库 - 用于测试/开发 */
-  lazy val h2: Query[H2Dialect.type] = h2InMemory("default")
+  lazy val h2: DBContext[H2Dialect.type] = h2InMemory("default")
 }

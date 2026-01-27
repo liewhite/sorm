@@ -3,7 +3,7 @@ package sorm.unit
 import munit.FunSuite
 import sorm.connection.{PoolConfig, ConnectionPool}
 import sorm.dialect.H2Dialect
-import sorm.query.Query
+import sorm.query.DBContext
 
 /**
  * 单元测试: 连接配置
@@ -60,20 +60,19 @@ class ConnectionConfigSpec extends FunSuite {
     }
   }
 
-  test("Query.h2InMemory creates working Query") {
-    val query = Query.h2InMemory("query_test")
+  test("DBContext.h2InMemory creates working DBContext") {
+    val ctx = DBContext.h2InMemory("ctx_test")
     try {
-      assertEquals(query.dialect, H2Dialect)
+      assertEquals(ctx.dialect, H2Dialect)
     } finally {
-      query.close()
+      ctx.close()
     }
   }
 
-  test("Query.using automatically closes connection pool") {
-    var queryClosed = false
-    Query.using(PoolConfig.h2InMemory("using_test"), H2Dialect) { query =>
+  test("DBContext.using automatically closes connection pool") {
+    DBContext.using(PoolConfig.h2InMemory("using_test"), H2Dialect) { ctx =>
       // 查询执行后，连接池应该在 using 块结束时自动关闭
-      assertEquals(query.dialect, H2Dialect)
+      assertEquals(ctx.dialect, H2Dialect)
     }
     // using 块结束后，连接池已关闭
     // 注意：我们无法直接测试连接池是否关闭，但可以确保没有异常

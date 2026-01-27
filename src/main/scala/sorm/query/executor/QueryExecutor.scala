@@ -4,7 +4,7 @@ import sorm.ast.*
 import sorm.ast.SqlParam
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
-import sorm.query.Query
+import sorm.query.DBContext
 import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
 
 /** JDBC 查询执行器 */
@@ -16,10 +16,10 @@ object QueryExecutor {
   def executeSelect[T](
     stmt: SelectStmt,
     decoder: Decoder[T],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, List[T]] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.render(stmt)
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.render(stmt)
       executeQueryInternal(conn, rendered, Nil, decoder)
     }
 
@@ -30,10 +30,10 @@ object QueryExecutor {
   def executeAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, R] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.render(stmt)
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.render(stmt)
       executeAggregateInternal(conn, rendered, decoder)
     }
 
@@ -44,18 +44,18 @@ object QueryExecutor {
   def executeGroupedAggregate[R](
     stmt: SelectStmt,
     decoder: Decoder[R],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, List[R]] =
-    executeSelect(stmt, decoder, query)
+    executeSelect(stmt, decoder, ctx)
 
   /** 执行任意 SQL 查询 */
   def executeQuery[T](
     sql: String,
     params: List[SqlParam],
     decoder: Decoder[T],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, List[T]] =
-    query.withConnection { conn =>
+    ctx.withConnection { conn =>
       executeQueryInternal(conn, RenderedSQL(sql, params), Nil, decoder)
     }
 
@@ -99,9 +99,9 @@ object QueryExecutor {
   // ========== INSERT 执行 ==========
 
   /** 执行 INSERT 语句，返回影响的行数 */
-  def executeInsert(stmt: InsertStmt, query: Query[?]): Either[SQLException, Long] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderInsert(stmt)
+  def executeInsert(stmt: InsertStmt, ctx: DBContext[?]): Either[SQLException, Long] =
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderInsert(stmt)
       executeUpdateInternal(conn, rendered)
     }
 
@@ -109,10 +109,10 @@ object QueryExecutor {
   def executeInsertReturning[T](
     stmt: InsertStmt,
     decoder: Decoder[T],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, T] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderInsert(stmt)
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderInsert(stmt)
       executeInsertReturningInternal(conn, rendered, decoder)
     }
 
@@ -120,10 +120,10 @@ object QueryExecutor {
   def executeInsertReturningOption[T](
     stmt: InsertStmt,
     decoder: Decoder[T],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, Option[T]] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderInsert(stmt)
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderInsert(stmt)
       executeInsertReturningOptionInternal(conn, rendered, decoder)
     }
 
@@ -164,27 +164,27 @@ object QueryExecutor {
   // ========== UPDATE 执行 ==========
 
   /** 执行 UPDATE 语句，返回影响的行数 */
-  def executeUpdate(stmt: UpdateStmt, query: Query[?]): Either[SQLException, Long] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderUpdate(stmt)
+  def executeUpdate(stmt: UpdateStmt, ctx: DBContext[?]): Either[SQLException, Long] =
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderUpdate(stmt)
       executeUpdateInternal(conn, rendered)
     }
 
   // ========== DELETE 执行 ==========
 
   /** 执行 DELETE 语句，返回影响的行数 */
-  def executeDelete(stmt: DeleteStmt, query: Query[?]): Either[SQLException, Long] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderDelete(stmt)
+  def executeDelete(stmt: DeleteStmt, ctx: DBContext[?]): Either[SQLException, Long] =
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderDelete(stmt)
       executeUpdateInternal(conn, rendered)
     }
 
   // ========== DDL 执行 ==========
 
   /** 执行 CREATE TABLE 语句 */
-  def executeCreateTable(stmt: CreateTableStmt, query: Query[?]): Either[SQLException, Unit] =
-    query.withConnection { conn =>
-      val rendered = query.dialect.renderCreateTable(stmt)
+  def executeCreateTable(stmt: CreateTableStmt, ctx: DBContext[?]): Either[SQLException, Unit] =
+    ctx.withConnection { conn =>
+      val rendered = ctx.dialect.renderCreateTable(stmt)
       val ps = conn.prepareStatement(rendered.sql)
       try {
         ps.executeUpdate()
@@ -193,8 +193,8 @@ object QueryExecutor {
     }
 
   /** 执行任意 DDL 语句 */
-  def executeDDL(sql: String, query: Query[?]): Either[SQLException, Unit] =
-    query.withConnection { conn =>
+  def executeDDL(sql: String, ctx: DBContext[?]): Either[SQLException, Unit] =
+    ctx.withConnection { conn =>
       val stmt = conn.createStatement()
       try {
         stmt.execute(sql)
@@ -208,9 +208,9 @@ object QueryExecutor {
   def executeUpdateSQL(
     sql: String,
     params: List[SqlParam],
-    query: Query[?]
+    ctx: DBContext[?]
   ): Either[SQLException, Long] =
-    query.withConnection { conn =>
+    ctx.withConnection { conn =>
       executeUpdateInternal(conn, RenderedSQL(sql, params))
     }
 

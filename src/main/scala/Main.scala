@@ -1,7 +1,6 @@
 import sorm.annotation.{table, column, pk, autoIncrement}
 import sorm.codec.Decoder
-import sorm.query.{Query, Execute}
-import sorm.query.Execute.{execute, executeSingle, executeOption}
+import sorm.query.DBContext
 import sorm.dialect.MySQLDialect
 import sorm.connection.PoolConfig
 import sorm.action.DialectExtensions.onDuplicateKeyUpdate
@@ -34,53 +33,51 @@ object Main {
       password = "123456"
     )
 
-    // Use Query.using for automatic resource management
-    Query.using(poolConfig, MySQLDialect) { q =>
-      // 声明 given 用于链式 .execute 调用
-      given query: Query[MySQLDialect.type] = q
+    // Use DBContext.using for automatic resource management
+    DBContext.using(poolConfig, MySQLDialect) { ctx =>
       println("========== MySQL SORM Full Test ==========")
 
       // 1. Migration - create table
       println("\n[1] Migration - Create table")
-      testMigration
+      testMigration(ctx)
 
       // 2. Insert - insert data
       println("\n[2] Insert - Insert data")
-      testInsert
+      testInsert(ctx)
 
       // 3. Query - various queries
       println("\n[3] Query - Various queries")
-      testQuery
+      testQuery(ctx)
 
       // 4. Update - update data
       println("\n[4] Update - Update data")
-      testUpdate
+      testUpdate(ctx)
 
       // 5. Upsert - ON DUPLICATE KEY UPDATE
       println("\n[5] Upsert - ON DUPLICATE KEY UPDATE")
-      testUpsert
+      testUpsert(ctx)
 
       // 6. Delete - delete data
       println("\n[6] Delete - Delete data")
-      testDelete
+      testDelete(ctx)
 
       println("\n========== All tests completed ==========")
     }
   }
 
   // 1. Migration test
-  def testMigration(using query: Query[MySQLDialect.type]): Unit = {
+  def testMigration(ctx: DBContext[MySQLDialect.type]): Unit = {
     // Execute migration
-    val result = query.migrate[TestEntity]
+    val result = ctx.migrate[TestEntity]
     println(s"Migration result: $result")
 
     // Verify table structure
-    val schema = query.readTableSchema("test_entity")
+    val schema = ctx.readTableSchema("test_entity")
     println(s"Table schema: ${schema.map(_.map(_.columns.map(c => s"${c.name}:${c.dataType}").mkString(", ")))}")
   }
 
   // 2. Insert test
-  def testInsert(using query: Query[MySQLDialect.type]): Unit = {
+  def testInsert(ctx: DBContext[MySQLDialect.type]): Unit = {
     val now = Instant.now()
 
     val entity1 = TestEntity(
@@ -122,54 +119,54 @@ object Main {
       nullableAge = Some(17)
     )
 
-    // Single insert - 链式 .execute 调用
-    query[TestEntity].insert(entity1).execute
+    // Single insert - ctx.execute(ctx.table[T].insert(...))
+    ctx.execute(ctx.table[TestEntity].insert(entity1))
     println("Inserted first record")
 
     // More inserts
-    query[TestEntity].insert(entity2).execute
-    query[TestEntity].insert(entity3).execute
+    ctx.execute(ctx.table[TestEntity].insert(entity2))
+    ctx.execute(ctx.table[TestEntity].insert(entity3))
     println("Inserted second and third records")
 
     // Verify insertion
-    val count = query[TestEntity].count.execute
+    val count = ctx.execute(ctx.table[TestEntity].count)
     println(s"Current record count: $count")
   }
 
   // 3. Query test
-  def testQuery(using query: Query[MySQLDialect.type]): Unit = {
-    // 3.1 Basic query - 链式 .execute 调用
-    val all = query[TestEntity].execute.getOrElse(Nil)
+  def testQuery(ctx: DBContext[MySQLDialect.type]): Unit = {
+    // 3.1 Basic query
+    val all = ctx.execute(ctx.table[TestEntity]).getOrElse(Nil)
     println(s"[3.1] All records: ${all.map(_.name)}")
 
     // 3.2 Filter
-    val adults = query[TestEntity].filter(_.age >= 18).execute.getOrElse(Nil)
+    val adults = ctx.execute(ctx.table[TestEntity].filter(_.age >= 18)).getOrElse(Nil)
     println(s"[3.2] Adult users: ${adults.map(_.name)}")
 
     // 3.3 Multiple filters
-    val activeAdults = query[TestEntity].filter(e => e.age >= 18 && e.isActive == true).execute.getOrElse(Nil)
+    val activeAdults = ctx.execute(ctx.table[TestEntity].filter(e => e.age >= 18 && e.isActive == true)).getOrElse(Nil)
     println(s"[3.3] Active adults: ${activeAdults.map(_.name)}")
 
     // 3.4 Sorting
-    val sortedByAge = query[TestEntity].sortBy(_.age).execute.getOrElse(Nil)
+    val sortedByAge = ctx.execute(ctx.table[TestEntity].sortBy(_.age)).getOrElse(Nil)
     println(s"[3.4] Sorted by age ASC: ${sortedByAge.map(e => s"${e.name}(${e.age})")}")
 
-    val sortedByAgeDesc = query[TestEntity].sortByDesc(_.age).execute.getOrElse(Nil)
+    val sortedByAgeDesc = ctx.execute(ctx.table[TestEntity].sortByDesc(_.age)).getOrElse(Nil)
     println(s"[3.4] Sorted by age DESC: ${sortedByAgeDesc.map(e => s"${e.name}(${e.age})")}")
 
     // 3.5 Pagination
-    val paginated = query[TestEntity].sortBy(_.age).take(2).execute.getOrElse(Nil)
+    val paginated = ctx.execute(ctx.table[TestEntity].sortBy(_.age).take(2)).getOrElse(Nil)
     println(s"[3.5] Paginated (take 2): ${paginated.map(_.name)}")
 
-    val paginatedWithOffset = query[TestEntity].sortBy(_.age).drop(1).take(1).execute.getOrElse(Nil)
+    val paginatedWithOffset = ctx.execute(ctx.table[TestEntity].sortBy(_.age).drop(1).take(1)).getOrElse(Nil)
     println(s"[3.5] Paginated (drop 1, take 1): ${paginatedWithOffset.map(_.name)}")
 
     // 3.6 Field mapping
-    val names = query[TestEntity].map(_.name).execute.getOrElse(Nil)
+    val names = ctx.execute(ctx.table[TestEntity].map(_.name)).getOrElse(Nil)
     println(s"[3.6] All names: $names")
 
     // 3.7 Tuple mapping - 现在返回 NamedTuple，可以用字段名访问
-    val tuples = query[TestEntity].map(e => (e.name, e.age)).execute.getOrElse(Nil)
+    val tuples = ctx.execute(ctx.table[TestEntity].map(e => (e.name, e.age))).getOrElse(Nil)
     println(s"[3.7] Names and ages: $tuples")
 
     // 3.7.1 NamedTuple 字段访问 - 可以用 .name 和 .age 直接访问
@@ -179,68 +176,68 @@ object Main {
     }
 
     // 3.8 Aggregate - COUNT
-    val totalCount = query[TestEntity].count.execute.getOrElse(0L)
+    val totalCount = ctx.execute(ctx.table[TestEntity].count).getOrElse(0L)
     println(s"[3.8] Total count: $totalCount")
 
-    val adultCount = query[TestEntity].filter(_.age >= 18).count.execute.getOrElse(0L)
+    val adultCount = ctx.execute(ctx.table[TestEntity].filter(_.age >= 18).count).getOrElse(0L)
     println(s"[3.8] Adult count: $adultCount")
 
     // 3.9 Aggregate - SUM, AVG, MIN, MAX
-    val sumAge = query[TestEntity].sum(_.age).execute
+    val sumAge = ctx.execute(ctx.table[TestEntity].sum(_.age))
     println(s"[3.9] Sum of ages: $sumAge")
 
-    val avgAge = query[TestEntity].avg(_.age).execute
+    val avgAge = ctx.execute(ctx.table[TestEntity].avg(_.age))
     println(s"[3.9] Average age: $avgAge")
 
-    val minAge = query[TestEntity].min(_.age).execute
+    val minAge = ctx.execute(ctx.table[TestEntity].min(_.age))
     println(s"[3.9] Min age: $minAge")
 
-    val maxAge = query[TestEntity].max(_.age).execute
+    val maxAge = ctx.execute(ctx.table[TestEntity].max(_.age))
     println(s"[3.9] Max age: $maxAge")
 
     // 3.10 GROUP BY
-    val groupedByActive = query[TestEntity].groupBy(_.isActive).count.execute
+    val groupedByActive = ctx.execute(ctx.table[TestEntity].groupBy(_.isActive).count)
     println(s"[3.10] Grouped by active status: $groupedByActive")
 
-    // 3.11 Single result query - 使用 .executeSingle
-    val alice = query[TestEntity].filter(_.name == "Alice").executeSingle
+    // 3.11 Single result query
+    val alice = ctx.executeSingle(ctx.table[TestEntity].filter(_.name == "Alice"))
     alice.foreach(a => println(s"[3.11] Query Alice: ${a.name}, age=${a.age}"))
 
-    // 3.12 Optional query - 使用 .executeOption
-    val maybeUnknown = query[TestEntity].filter(_.name == "Unknown").executeOption
+    // 3.12 Optional query
+    val maybeUnknown = ctx.executeOption(ctx.table[TestEntity].filter(_.name == "Unknown"))
     println(s"[3.12] Query Unknown: $maybeUnknown")
 
     // 3.13 DISTINCT
-    val distinctActive = query[TestEntity].map(_.isActive).distinct.execute
+    val distinctActive = ctx.execute(ctx.table[TestEntity].map(_.isActive).distinct)
     println(s"[3.13] Distinct active status: $distinctActive")
   }
 
   // 4. Update test
-  def testUpdate(using query: Query[MySQLDialect.type]): Unit = {
-    // 4.1 Single field update - 链式 .execute 调用
-    val updateCount1 = query[TestEntity].filter(_.name == "Alice").update(e => e.copy(age = 26)).execute
+  def testUpdate(ctx: DBContext[MySQLDialect.type]): Unit = {
+    // 4.1 Single field update
+    val updateCount1 = ctx.execute(ctx.table[TestEntity].filter(_.name == "Alice").update(e => e.copy(age = 26)))
     println(s"[4.1] Updated Alice's age, affected rows: $updateCount1")
 
     // Verify update
-    val alice = query[TestEntity].filter(_.name == "Alice").executeSingle
+    val alice = ctx.executeSingle(ctx.table[TestEntity].filter(_.name == "Alice"))
     alice.foreach(a => println(s"[4.1] Alice's age after update: ${a.age}"))
 
     // 4.2 Multiple fields update - simplified to single field to avoid Option in update
-    val updateCount2 = query[TestEntity].filter(_.name == "Bob").update(e => e.copy(score = 90.0)).execute
+    val updateCount2 = ctx.execute(ctx.table[TestEntity].filter(_.name == "Bob").update(e => e.copy(score = 90.0)))
     println(s"[4.2] Updated Bob's multiple fields, affected rows: $updateCount2")
 
-    val bob = query[TestEntity].filter(_.name == "Bob").executeSingle
+    val bob = ctx.executeSingle(ctx.table[TestEntity].filter(_.name == "Bob"))
     bob.foreach(b => println(s"[4.2] Bob after update: score=${b.score}, description=${b.description}"))
 
     // 4.3 Conditional batch update
-    val updateCount3 = query[TestEntity].filter(_.age < 18).update(e => e.copy(isActive = false)).execute
+    val updateCount3 = ctx.execute(ctx.table[TestEntity].filter(_.age < 18).update(e => e.copy(isActive = false)))
     println(s"[4.3] Set underage users as inactive, affected rows: $updateCount3")
   }
 
   // 5. Upsert test (MySQL ON DUPLICATE KEY UPDATE)
-  def testUpsert(using query: Query[MySQLDialect.type]): Unit = {
-    // Get Alice's ID first - 使用 .executeSingle
-    val alice = query[TestEntity].filter(_.name == "Alice").executeSingle.getOrElse(
+  def testUpsert(ctx: DBContext[MySQLDialect.type]): Unit = {
+    // Get Alice's ID first
+    val alice = ctx.executeSingle(ctx.table[TestEntity].filter(_.name == "Alice")).getOrElse(
       throw new SQLException("Alice not found")
     )
     println(s"[5.0] Alice's ID: ${alice.id}")
@@ -260,15 +257,15 @@ object Main {
       nullableAge = Some(27)
     )
 
-    // 链式 .execute 调用
-    query[TestEntity]
-      .insert(upsertEntity)
-      .onDuplicateKeyUpdate(e => e.copy(name = "Alice Upserted", age = 27, score = 98.0))
-      .execute
+    ctx.execute(
+      ctx.table[TestEntity]
+        .insert(upsertEntity)
+        .onDuplicateKeyUpdate(e => e.copy(name = "Alice Upserted", age = 27, score = 98.0))
+    )
     println("[5.1] Executed Upsert (update existing record)")
 
     // Verify update
-    val aliceAfter = query[TestEntity].filter(_.name == "Alice Upserted").executeSingle
+    val aliceAfter = ctx.executeSingle(ctx.table[TestEntity].filter(_.name == "Alice Upserted"))
     aliceAfter.foreach(a => println(s"[5.1] Alice after upsert: name=${a.name}, age=${a.age}, score=${a.score}"))
 
     // 5.2 Upsert - insert new record (no conflict)
@@ -285,37 +282,38 @@ object Main {
       nullableAge = Some(35)
     )
 
-    query[TestEntity]
-      .insert(newEntity)
-      .onDuplicateKeyUpdate(e => e.copy(name = "David Updated"))
-      .execute
+    ctx.execute(
+      ctx.table[TestEntity]
+        .insert(newEntity)
+        .onDuplicateKeyUpdate(e => e.copy(name = "David Updated"))
+    )
     println("[5.2] Executed Upsert (insert new record)")
 
     // Verify insertion
-    val david = query[TestEntity].filter(_.name == "David").executeOption
+    val david = ctx.executeOption(ctx.table[TestEntity].filter(_.name == "David"))
     println(s"[5.2] Newly inserted David: $david")
 
     // Current record count
-    val count = query[TestEntity].count.execute
+    val count = ctx.execute(ctx.table[TestEntity].count)
     println(s"[5.2] Current total record count: $count")
   }
 
   // 6. Delete test
-  def testDelete(using query: Query[MySQLDialect.type]): Unit = {
-    // 6.1 Conditional delete - 链式 .execute 调用
-    val deleteCount1 = query[TestEntity].filter(_.age < 18).delete.execute
+  def testDelete(ctx: DBContext[MySQLDialect.type]): Unit = {
+    // 6.1 Conditional delete
+    val deleteCount1 = ctx.execute(ctx.table[TestEntity].filter(_.age < 18).delete)
     println(s"[6.1] Deleted underage users, affected rows: $deleteCount1")
 
     // Verify deletion
-    val remaining = query[TestEntity].execute.getOrElse(Nil)
+    val remaining = ctx.execute(ctx.table[TestEntity]).getOrElse(Nil)
     println(s"[6.1] Remaining users: ${remaining.map(_.name)}")
 
     // 6.2 Delete specific record
-    val deleteCount2 = query[TestEntity].filter(_.name == "David").delete.execute
+    val deleteCount2 = ctx.execute(ctx.table[TestEntity].filter(_.name == "David").delete)
     println(s"[6.2] Deleted David, affected rows: $deleteCount2")
 
     // Final state
-    val finalCount = query[TestEntity].count.execute
+    val finalCount = ctx.execute(ctx.table[TestEntity].count)
     println(s"[6.2] Final record count: $finalCount")
   }
 }

@@ -1,7 +1,7 @@
 package sorm.unit
 
 import munit.FunSuite
-import sorm.query.Query
+import sorm.query.DBContext
 import sorm.connection.PoolConfig
 import sorm.dialect.H2Dialect
 import sorm.annotation.{table, column, pk, autoIncrement, index}
@@ -51,35 +51,35 @@ class MigrationSpec extends FunSuite {
     @column("VALUE") value: String
   ) derives Decoder
 
-  var query: Query[H2Dialect.type] = uninitialized
+  var ctx: DBContext[H2Dialect.type] = uninitialized
 
   override def beforeAll(): Unit = {
-    query = Query.h2InMemory("migration_test")
+    ctx = DBContext.h2InMemory("migration_test")
   }
 
   override def afterAll(): Unit = {
-    query.close()
+    ctx.close()
   }
 
   def cleanTable(tableName: String): Unit = {
-    query.executeDDL(List(s"DROP TABLE IF EXISTS $tableName"))
+    ctx.executeDDL(List(s"DROP TABLE IF EXISTS $tableName"))
   }
 
   def cleanIndex(indexName: String): Unit = {
-    query.executeDDL(List(s"DROP INDEX IF EXISTS $indexName"))
+    ctx.executeDDL(List(s"DROP INDEX IF EXISTS $indexName"))
   }
 
   // ========== migrate 创建新表 ==========
 
   test("migrate - creates table if not exists") {
     cleanTable("MIG_BASIC")
-    val result = query.migrate[BasicEntity]
+    val result = ctx.migrate[BasicEntity]
     assert(result.isRight)
     val migResult = result.toOption.get
     assert(migResult.success)
     assert(migResult.diffs.nonEmpty)
 
-    val schema = query.readTableSchema("MIG_BASIC")
+    val schema = ctx.readTableSchema("MIG_BASIC")
     assert(schema.isRight && schema.toOption.get.isDefined)
     val tableDef = schema.toOption.get.get
     assert(tableDef.columnNames.map(_.toUpperCase).contains("ID"))
@@ -88,8 +88,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - creates table with primary key") {
     cleanTable("MIG_BASIC")
-    query.migrate[BasicEntity]
-    val schema = query.readTableSchema("MIG_BASIC")
+    ctx.migrate[BasicEntity]
+    val schema = ctx.readTableSchema("MIG_BASIC")
     assert(schema.isRight)
     val tableDef = schema.toOption.get.get
     assert(tableDef.primaryKey.exists(_.map(_.toUpperCase).contains("ID")))
@@ -97,8 +97,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - creates table with auto-increment") {
     cleanTable("MIG_BASIC")
-    query.migrate[BasicEntity]
-    val schema = query.readTableSchema("MIG_BASIC")
+    ctx.migrate[BasicEntity]
+    val schema = ctx.readTableSchema("MIG_BASIC")
     assert(schema.isRight)
     val tableDef = schema.toOption.get.get
     assert(tableDef.column("ID").exists(_.autoIncrement))
@@ -106,8 +106,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - creates table with index") {
     cleanTable("MIG_INDEXED")
-    query.migrate[IndexedEntity]
-    val schema = query.readTableSchema("MIG_INDEXED")
+    ctx.migrate[IndexedEntity]
+    val schema = ctx.readTableSchema("MIG_INDEXED")
     assert(schema.isRight && schema.toOption.get.isDefined)
     val tableDef = schema.toOption.get.get
     assert(tableDef.indexes.exists(_.columns.map(_.toUpperCase).contains("EMAIL")))
@@ -115,8 +115,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - creates table without primary key") {
     cleanTable("MIG_NO_PK")
-    query.migrate[NoPkEntity]
-    val schema = query.readTableSchema("MIG_NO_PK")
+    ctx.migrate[NoPkEntity]
+    val schema = ctx.readTableSchema("MIG_NO_PK")
     assert(schema.isRight && schema.toOption.get.isDefined)
     val tableDef = schema.toOption.get.get
     assert(tableDef.primaryKey.isEmpty || tableDef.primaryKey.exists(_.isEmpty))
@@ -124,8 +124,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - creates table without auto-increment") {
     cleanTable("MIG_NO_AI")
-    query.migrate[NoAiEntity]
-    val schema = query.readTableSchema("MIG_NO_AI")
+    ctx.migrate[NoAiEntity]
+    val schema = ctx.readTableSchema("MIG_NO_AI")
     assert(schema.isRight && schema.toOption.get.isDefined)
     val tableDef = schema.toOption.get.get
     assert(tableDef.column("ID").exists(!_.autoIncrement))
@@ -135,8 +135,8 @@ class MigrationSpec extends FunSuite {
 
   test("migrate - second migration has no changes") {
     cleanTable("MIG_BASIC")
-    val result1 = query.migrate[BasicEntity]
-    val result2 = query.migrate[BasicEntity]
+    val result1 = ctx.migrate[BasicEntity]
+    val result2 = ctx.migrate[BasicEntity]
     assert(result1.isRight && result1.toOption.get.success)
     assert(result1.toOption.get.diffs.nonEmpty)
     assert(result2.isRight && result2.toOption.get.success)
@@ -147,11 +147,11 @@ class MigrationSpec extends FunSuite {
 
   test("executeDDL - executes custom DDL") {
     cleanTable("CUSTOM_DDL_TABLE")
-    val result = query.executeDDL(List(
+    val result = ctx.executeDDL(List(
       "CREATE TABLE CUSTOM_DDL_TABLE (id BIGINT PRIMARY KEY, name VARCHAR(100))"
     ))
     assert(result.isRight)
-    val schema = query.readTableSchema("CUSTOM_DDL_TABLE")
+    val schema = ctx.readTableSchema("CUSTOM_DDL_TABLE")
     assert(schema.isRight && schema.toOption.get.isDefined)
     val tableDef = schema.toOption.get.get
     assert(tableDef.columnNames.map(_.toUpperCase).contains("ID"))
@@ -161,13 +161,13 @@ class MigrationSpec extends FunSuite {
   test("executeDDL - executes multiple DDL statements") {
     cleanTable("MULTI_DDL_1")
     cleanTable("MULTI_DDL_2")
-    val result = query.executeDDL(List(
+    val result = ctx.executeDDL(List(
       "CREATE TABLE MULTI_DDL_1 (id BIGINT)",
       "CREATE TABLE MULTI_DDL_2 (id BIGINT)"
     ))
     assert(result.isRight)
-    val schema1 = query.readTableSchema("MULTI_DDL_1")
-    val schema2 = query.readTableSchema("MULTI_DDL_2")
+    val schema1 = ctx.readTableSchema("MULTI_DDL_1")
+    val schema2 = ctx.readTableSchema("MULTI_DDL_2")
     assert(schema1.isRight && schema1.toOption.get.isDefined)
     assert(schema2.isRight && schema2.toOption.get.isDefined)
   }
@@ -176,21 +176,21 @@ class MigrationSpec extends FunSuite {
 
   test("MigrationResult - success is true when no errors") {
     cleanTable("MIG_BASIC")
-    val result = query.migrate[BasicEntity]
+    val result = ctx.migrate[BasicEntity]
     assert(result.isRight && result.toOption.get.success)
   }
 
   test("MigrationResult - diffs contains CreateTable for new table") {
     cleanTable("MIG_BASIC")
-    val result = query.migrate[BasicEntity]
+    val result = ctx.migrate[BasicEntity]
     assert(result.isRight)
     assert(result.toOption.get.diffs.exists(_.isInstanceOf[SchemaDiff.CreateTable]))
   }
 
   test("MigrationResult - diffs is empty when no changes needed") {
     cleanTable("MIG_BASIC")
-    query.migrate[BasicEntity]
-    val result = query.migrate[BasicEntity]
+    ctx.migrate[BasicEntity]
+    val result = ctx.migrate[BasicEntity]
     assert(result.isRight)
     assert(result.toOption.get.diffs.isEmpty)
   }
@@ -213,11 +213,11 @@ class MigrationSpec extends FunSuite {
 
     cleanTable("MIG_ADD_COL")
     // 第一次迁移 - 创建表
-    val result1 = query.migrate[AddColV1]
-    val schema1 = query.readTableSchema("MIG_ADD_COL")
+    val result1 = ctx.migrate[AddColV1]
+    val schema1 = ctx.readTableSchema("MIG_ADD_COL")
     // 第二次迁移 - 添加列
-    val result2 = query.migrate[AddColV2]
-    val schema2 = query.readTableSchema("MIG_ADD_COL")
+    val result2 = ctx.migrate[AddColV2]
+    val schema2 = ctx.readTableSchema("MIG_ADD_COL")
 
     assert(result1.isRight && result1.toOption.get.success)
     assertEquals(schema1.toOption.get.get.columnNames.length, 2)
@@ -245,11 +245,11 @@ class MigrationSpec extends FunSuite {
     cleanIndex("idx_USERNAME")
     cleanTable("MIG_ADD_IDX")
     // 第一次迁移 - 创建表
-    val result1 = query.migrate[AddIdxV1]
-    val schema1 = query.readTableSchema("MIG_ADD_IDX")
+    val result1 = ctx.migrate[AddIdxV1]
+    val schema1 = ctx.readTableSchema("MIG_ADD_IDX")
     // 第二次迁移 - 添加索引
-    val result2 = query.migrate[AddIdxV2]
-    val schema2 = query.readTableSchema("MIG_ADD_IDX")
+    val result2 = ctx.migrate[AddIdxV2]
+    val schema2 = ctx.readTableSchema("MIG_ADD_IDX")
 
     assert(result1.isRight && result1.toOption.get.success)
     assert(schema1.toOption.get.get.indexes.isEmpty)
@@ -275,11 +275,11 @@ class MigrationSpec extends FunSuite {
 
     cleanTable("MIG_ALTER_COL")
     // 第一次迁移 - 创建表
-    val result1 = query.migrate[AlterColV1]
-    val schema1 = query.readTableSchema("MIG_ALTER_COL")
+    val result1 = ctx.migrate[AlterColV1]
+    val schema1 = ctx.readTableSchema("MIG_ALTER_COL")
     // 第二次迁移 - 修改列
-    val result2 = query.migrate[AlterColV2]
-    val schema2 = query.readTableSchema("MIG_ALTER_COL")
+    val result2 = ctx.migrate[AlterColV2]
+    val schema2 = ctx.readTableSchema("MIG_ALTER_COL")
 
     assert(result1.isRight && result1.toOption.get.success)
     assert(schema1.toOption.get.get.column("EMAIL").exists(!_.nullable))
@@ -291,7 +291,7 @@ class MigrationSpec extends FunSuite {
   // ========== 迁移错误处理 ==========
 
   test("migration error handling - returns failure on invalid DDL") {
-    val result = query.executeDDL(List("INVALID SQL STATEMENT"))
+    val result = ctx.executeDDL(List("INVALID SQL STATEMENT"))
     assert(result.isLeft)
   }
 }

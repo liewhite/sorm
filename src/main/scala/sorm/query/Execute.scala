@@ -16,22 +16,24 @@ import java.sql.SQLException
   *
   * Example:
   * {{{
+  * val ctx = DBContext(config, H2Dialect)
+  *
   * // SELECT - List[User]
-  * query[User].filter(_.age > 18).execute
+  * ctx.execute(ctx.table[User].filter(_.age > 18))
   *
   * // Aggregate - Long
-  * query[User].count.execute
+  * ctx.execute(ctx.table[User].count)
   *
   * // INSERT - Long
-  * query[User].insert(user).execute
+  * ctx.execute(ctx.table[User].insert(user))
   *
   * // UPDATE - Long
-  * query[User].filter(_.id == 1L).update(_.copy(name = "x")).execute
+  * ctx.execute(ctx.table[User].filter(_.id == 1L).update(_.copy(name = "x")))
   * }}}
   */
 trait Execute[Op] {
   type Result
-  def run(op: Op, query: Query[?]): Either[SQLException, Result]
+  def run(op: Op, ctx: DBContext[?]): Either[SQLException, Result]
 }
 
 object Execute {
@@ -42,8 +44,8 @@ object Execute {
 
   given selectOpExecute[Op <: SelectOp[T], T]: Aux[Op, List[T]] = new Execute[Op] {
     type Result = List[T]
-    def run(op: Op, query: Query[?]): Either[SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, List[T]] =
+      QueryExecutor.executeSelect(op.stmt, op.decoder, ctx)
   }
 
   // ========== AggregateOp (1 type) ==========
@@ -51,8 +53,8 @@ object Execute {
 
   given aggregateOpExecute[Op <: AggregateOp[R], R]: Aux[Op, R] = new Execute[Op] {
     type Result = R
-    def run(op: Op, query: Query[?]): Either[SQLException, R] =
-      QueryExecutor.executeAggregate(op.stmt, op._decoder, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, R] =
+      QueryExecutor.executeAggregate(op.stmt, op._decoder, ctx)
   }
 
   // ========== GroupedAggregateOp (1 type) ==========
@@ -60,8 +62,8 @@ object Execute {
 
   given groupedAggregateOpExecute[Op <: GroupedAggregateOp[R], R]: Aux[Op, List[R]] = new Execute[Op] {
     type Result = List[R]
-    def run(op: Op, query: Query[?]): Either[SQLException, List[R]] =
-      QueryExecutor.executeGroupedAggregate(op.stmt, op._decoder, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, List[R]] =
+      QueryExecutor.executeGroupedAggregate(op.stmt, op._decoder, ctx)
   }
 
   // ========== InsertOp (1 type) ==========
@@ -69,9 +71,9 @@ object Execute {
 
   given insertOpExecute[Op <: InsertOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, Long] =
       if op.getIsNoOp then Right(0L)
-      else QueryExecutor.executeInsert(op.stmt, query)
+      else QueryExecutor.executeInsert(op.stmt, ctx)
   }
 
   // ========== UpdateOp (1 type) ==========
@@ -79,8 +81,8 @@ object Execute {
 
   given updateOpExecute[Op <: UpdateOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
-      QueryExecutor.executeUpdate(op.stmt, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, Long] =
+      QueryExecutor.executeUpdate(op.stmt, ctx)
   }
 
   // ========== DeleteOp (1 type) ==========
@@ -88,8 +90,8 @@ object Execute {
 
   given deleteOpExecute[Op <: DeleteOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
-      QueryExecutor.executeDelete(op.stmt, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, Long] =
+      QueryExecutor.executeDelete(op.stmt, ctx)
   }
 
   // ========== InsertReturningOp (1 type) ==========
@@ -97,8 +99,8 @@ object Execute {
 
   given insertReturningOpExecute[Op <: InsertReturningOp[R], R]: Aux[Op, R] = new Execute[Op] {
     type Result = R
-    def run(op: Op, query: Query[?]): Either[SQLException, R] =
-      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder, query)
+    def run(op: Op, ctx: DBContext[?]): Either[SQLException, R] =
+      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder, ctx)
   }
 
   // ========== RawQuery (special handling) ==========
@@ -106,8 +108,8 @@ object Execute {
 
   given rawQueryExecute[T]: Aux[RawQuery[T], List[T]] = new Execute[RawQuery[T]] {
     type Result = List[T]
-    def run(op: RawQuery[T], query: Query[?]): Either[SQLException, List[T]] =
-      query.withConnection { conn =>
+    def run(op: RawQuery[T], ctx: DBContext[?]): Either[SQLException, List[T]] =
+      ctx.withConnection { conn =>
         val stmt = conn.prepareStatement(op.sqlString)
         try {
           QueryExecutor.setParameters(stmt, op.parameters)
@@ -136,26 +138,4 @@ object Execute {
       case _           => Left(new SQLException(s"Expected single result but got ${results.size}"))
     }
 
-  // ========== Extension Methods ==========
-  // 允许直接在 DSL 操作上调用 .execute
-  //
-  // 使用方式:
-  // given q: Query[H2Dialect.type] = Query.h2InMemory("test")
-  // query[User].filter(_.age > 18).execute  // 自动推导返回 Either[SQLException, List[User]]
-  //
-  // 或显式传入:
-  // query[User].filter(_.age > 18).execute(using myQuery)
-
-  extension [Op](op: Op)
-    /** 执行操作，返回类型由 Execute 类型类自动推导 */
-    def execute(using q: Query[?], e: Execute[Op]): Either[SQLException, e.Result] =
-      e.run(op, q)
-
-    /** 执行并期望单个结果 */
-    def executeSingle[T](using q: Query[?], e: Execute.Aux[Op, List[T]]): Either[SQLException, T] =
-      e.run(op, q).flatMap(singleResult)
-
-    /** 执行并返回可选结果 */
-    def executeOption[T](using q: Query[?], e: Execute.Aux[Op, List[T]]): Either[SQLException, Option[T]] =
-      e.run(op, q).map(_.headOption)
 }

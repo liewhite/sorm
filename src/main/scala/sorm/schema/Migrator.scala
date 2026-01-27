@@ -3,36 +3,36 @@ package sorm.schema
 import scala.quoted.*
 import sorm.dialect.Dialect
 import sorm.ast.DataType
-import sorm.query.Query
+import sorm.query.DBContext
 import java.sql.SQLException
 import sorm.annotation.*
 
 /** Macro implementations for schema operations */
 object SchemaMacro {
 
-  def migrateImpl[T <: Product: Type](queryExpr: Expr[Query[?]])(using Quotes): Expr[Either[SQLException, MigrationResult]] = {
+  def migrateImpl[T <: Product: Type](ctxExpr: Expr[DBContext[?]])(using Quotes): Expr[Either[SQLException, MigrationResult]] = {
     import quotes.reflect.*
 
-    val dialectExpr = '{ $queryExpr.dialect }
+    val dialectExpr = '{ $ctxExpr.dialect }
     val tableDef = buildTableDefExpr[T](dialectExpr)
 
     '{
-      val query = $queryExpr
+      val ctx = $ctxExpr
       val expected = $tableDef
-      executeMigration(query, expected)
+      executeMigration(ctx, expected)
     }
   }
 
   /** Execute migration with a given expected schema */
-  private def executeMigration(query: Query[?], expected: TableDef): Either[SQLException, MigrationResult] = {
+  private def executeMigration(ctx: DBContext[?], expected: TableDef): Either[SQLException, MigrationResult] = {
     for {
-      actual <- query.readTableSchema(expected.name)
+      actual <- ctx.readTableSchema(expected.name)
       diffs = SchemaDiff.compare(expected, actual)
-      ddls = diffs.map(diff => query.dialect.render(diff.toStatement).sql)
+      ddls = diffs.map(diff => ctx.dialect.render(diff.toStatement).sql)
       result <- if ddls.isEmpty then
         Right(MigrationResult(expected.name, diffs, ddls, true))
       else
-        query.executeDDL(ddls).map(_ => MigrationResult(expected.name, diffs, ddls, true))
+        ctx.executeDDL(ddls).map(_ => MigrationResult(expected.name, diffs, ddls, true))
           .left.map(e => MigrationResult(expected.name, diffs, ddls, false, Some(e.getMessage)))
           .fold(r => Right(r), r => Right(r))
     } yield result

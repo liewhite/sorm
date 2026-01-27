@@ -10,8 +10,8 @@ package object sorm {
 
   // DSL
   val SortNulls = query.dsl.SortNulls
-  // Note: Query[D] is not aliased due to type parameter
-  val Query = query.Query
+  // Note: DBContext[D] is not aliased due to type parameter
+  val DBContext = query.DBContext
 
   // Dialect-specific extension methods
   export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, returningGenerated}
