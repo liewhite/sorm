@@ -1,4 +1,4 @@
-package sorm.dsl
+package sorm.query
 
 import sorm.ast.SqlParam
 import sorm.dialect.{Dialect, H2Dialect}

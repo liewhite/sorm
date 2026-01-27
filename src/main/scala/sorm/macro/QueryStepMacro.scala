@@ -4,7 +4,7 @@ import scala.quoted.*
 import sorm.ast.*
 import sorm.query.dsl.*
 import sorm.codec.Decoder
-import sorm.dsl.SortNulls
+import sorm.query.dsl.SortNulls
 import sorm.dialect.Dialect
 
 /** Macro implementations for Query Step types

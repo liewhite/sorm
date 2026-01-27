@@ -4,7 +4,7 @@ import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
-import sorm.dsl.SortNulls
+import sorm.query.dsl.SortNulls
 import sorm.action.*
 import sorm.`macro`.{QueryStepMacro, AggregateMacro}
 import sorm.SelectOp

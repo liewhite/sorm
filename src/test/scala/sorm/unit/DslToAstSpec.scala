@@ -3,7 +3,7 @@ package sorm.unit
 import zio.test.*
 import zio.test.Assertion.*
 import sorm.ast.*
-import sorm.dsl.Query
+import sorm.query.Query
 import sorm.dialect.H2Dialect
 import sorm.annotation.{table, column, pk, autoIncrement}
 import sorm.codec.{Decoder, FieldEncoder}

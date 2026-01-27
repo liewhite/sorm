@@ -1,4 +1,4 @@
-package sorm.dsl
+package sorm.query.dsl
 
 /** Sort nulls handling */
 enum SortNulls {

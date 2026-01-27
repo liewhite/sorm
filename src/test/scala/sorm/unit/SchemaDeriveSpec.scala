@@ -2,7 +2,7 @@ package sorm.unit
 
 import zio.test.*
 import zio.test.Assertion.*
-import sorm.dsl.Query
+import sorm.query.Query
 import sorm.annotation.{table, column, pk, autoIncrement, index}
 import sorm.codec.Decoder
 import sorm.ast.DataType

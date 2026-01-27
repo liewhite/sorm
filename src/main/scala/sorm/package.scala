@@ -9,9 +9,9 @@ package object sorm {
   type autoIncrement = annotation.autoIncrement
 
   // DSL
-  val SortNulls = dsl.SortNulls
+  val SortNulls = query.dsl.SortNulls
   // Note: Query[D] is not aliased due to type parameter
-  val Query = dsl.Query
+  val Query = query.Query
 
   // Dialect-specific extension methods
   export action.DialectExtensions.{onConflict, onDuplicateKeyUpdate, returningGenerated}

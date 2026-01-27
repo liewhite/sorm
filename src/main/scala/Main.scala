@@ -1,6 +1,6 @@
 import sorm.annotation.{table, column, pk, autoIncrement}
 import sorm.codec.Decoder
-import sorm.dsl.Query
+import sorm.query.Query
 import sorm.dialect.MySQLDialect
 import sorm.connection.{DbContext, ConnectionPool, PoolConfig}
 import sorm.action.DialectExtensions.onDuplicateKeyUpdate

@@ -4,7 +4,7 @@ import zio.*
 import zio.test.*
 import zio.test.Assertion.*
 import zio.test.TestAspect
-import sorm.dsl.Query
+import sorm.query.Query
 import sorm.annotation.{table, column, pk, autoIncrement, index}
 import sorm.codec.Decoder
 import javax.sql.DataSource
