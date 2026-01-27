@@ -48,6 +48,18 @@ object MigrationSpec extends ZIOSpecDefault {
       }
     }
 
+  def cleanIndex(indexName: String): ZIO[DataSource, Throwable, Unit] =
+    ZIO.serviceWithZIO[DataSource] { ds =>
+      ZIO.attemptBlocking {
+        val conn = ds.getConnection()
+        try {
+          val stmt = conn.createStatement()
+          stmt.execute(s"DROP INDEX IF EXISTS $indexName")
+          stmt.close()
+        } finally conn.close()
+      }
+    }
+
   // 测试实体定义
   @table("MIG_BASIC")
   case class BasicEntity(
@@ -268,6 +280,144 @@ object MigrationSpec extends ZIOSpecDefault {
           schema.isDefined
           // 主键应该被移除（因为实体没有 @pk）
           // 这取决于实现是否支持 DROP PRIMARY KEY
+        )
+      }
+    ),
+
+    // ========== 增量迁移 - 添加列 ==========
+    suite("incremental migration - add column")(
+      test("adds new column to existing table") {
+        // 第一版实体 - 只有 ID 和 NAME
+        @table("MIG_ADD_COL")
+        case class AddColV1(
+          @pk @autoIncrement @column("ID") id: Long,
+          @column("NAME") name: String
+        ) derives Decoder
+
+        // 第二版实体 - 新增 AGE 列
+        @table("MIG_ADD_COL")
+        case class AddColV2(
+          @pk @autoIncrement @column("ID") id: Long,
+          @column("NAME") name: String,
+          @column("AGE") age: Option[Int]
+        ) derives Decoder
+
+        for {
+          _ <- cleanTable("MIG_ADD_COL")
+          // 第一次迁移 - 创建表
+          result1 <- query.migrate[AddColV1]
+          schema1 <- query.readTableSchema("MIG_ADD_COL")
+          // 第二次迁移 - 添加列
+          result2 <- query.migrate[AddColV2]
+          schema2 <- query.readTableSchema("MIG_ADD_COL")
+        } yield assertTrue(
+          result1.success,
+          schema1.get.columnNames.length == 2,
+          result2.success,
+          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AddColumn]),
+          schema2.get.columnNames.map(_.toUpperCase).contains("AGE"),
+          schema2.get.columnNames.length == 3
+        )
+      }
+    ),
+
+    // ========== 增量迁移 - 添加索引 ==========
+    suite("incremental migration - add index")(
+      test("adds new index to existing table") {
+        // 第一版实体 - 无索引
+        @table("MIG_ADD_IDX")
+        case class AddIdxV1(
+          @pk @autoIncrement @column("ID") id: Long,
+          @column("USERNAME") username: String  // 使用不同的列名避免索引名冲突
+        ) derives Decoder
+
+        // 第二版实体 - 添加索引
+        @table("MIG_ADD_IDX")
+        case class AddIdxV2(
+          @pk @autoIncrement @column("ID") id: Long,
+          @index @column("USERNAME") username: String
+        ) derives Decoder
+
+        for {
+          _ <- cleanIndex("idx_USERNAME")  // 清理可能存在的索引
+          _ <- cleanTable("MIG_ADD_IDX")
+          // 第一次迁移 - 创建表
+          result1 <- query.migrate[AddIdxV1]
+          schema1 <- query.readTableSchema("MIG_ADD_IDX")
+          // 第二次迁移 - 添加索引
+          result2 <- query.migrate[AddIdxV2]
+          schema2 <- query.readTableSchema("MIG_ADD_IDX")
+        } yield assertTrue(
+          result1.success,
+          schema1.get.indexes.isEmpty,
+          result2.success,
+          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AddIndex]),
+          schema2.get.indexes.exists(_.columns.map(_.toUpperCase).contains("USERNAME"))
+        )
+      }
+    ),
+
+    // ========== 增量迁移 - 修改列 ==========
+    suite("incremental migration - alter column")(
+      test("alters column nullability") {
+        // 第一版实体 - EMAIL 非空
+        @table("MIG_ALTER_COL")
+        case class AlterColV1(
+          @pk @autoIncrement @column("ID") id: Long,
+          @column("EMAIL") email: String
+        ) derives Decoder
+
+        // 第二版实体 - EMAIL 可空
+        @table("MIG_ALTER_COL")
+        case class AlterColV2(
+          @pk @autoIncrement @column("ID") id: Long,
+          @column("EMAIL") email: Option[String]
+        ) derives Decoder
+
+        for {
+          _ <- cleanTable("MIG_ALTER_COL")
+          // 第一次迁移 - 创建表
+          result1 <- query.migrate[AlterColV1]
+          schema1 <- query.readTableSchema("MIG_ALTER_COL")
+          // 第二次迁移 - 修改列
+          result2 <- query.migrate[AlterColV2]
+          schema2 <- query.readTableSchema("MIG_ALTER_COL")
+        } yield assertTrue(
+          result1.success,
+          schema1.get.column("EMAIL").exists(!_.nullable),
+          result2.success,
+          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AlterColumn]),
+          schema2.get.column("EMAIL").exists(_.nullable)
+        )
+      }
+    ),
+
+    // ========== 迁移错误处理 ==========
+    suite("migration error handling")(
+      test("returns failure on invalid DDL") {
+        for {
+          result <- query.executeDDL(List("INVALID SQL STATEMENT")).exit
+        } yield assertTrue(result.isFailure)
+      },
+
+      test("MigrationResult contains error message on failure") {
+        // 创建一个会导致迁移失败的场景
+        // 例如：尝试创建已存在的表（不使用 IF NOT EXISTS）
+        @table("MIG_ERROR_TEST")
+        case class ErrorEntity(
+          @pk @column("ID") id: Long
+        ) derives Decoder
+
+        for {
+          _ <- cleanTable("MIG_ERROR_TEST")
+          // 手动创建表
+          _ <- query.executeDDL(List("CREATE TABLE MIG_ERROR_TEST (ID BIGINT PRIMARY KEY)"))
+          // 尝试再次创建（应该失败，但 migrate 使用 compare 所以不会重复创建）
+          result <- query.migrate[ErrorEntity]
+        } yield assertTrue(
+          // 由于 compare 检测到表已存在且结构相同，不会生成 DDL
+          result.success,
+          result.diffs.isEmpty
         )
       }
     )

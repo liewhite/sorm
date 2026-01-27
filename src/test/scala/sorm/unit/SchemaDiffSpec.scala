@@ -220,6 +220,42 @@ object SchemaDiffSpec extends ZIOSpecDefault {
           stmt.name == "idx_email",
           stmt.table == Some("users")
         )
+      },
+
+      test("DropColumn -> AlterTableStmt") {
+        val diff = SchemaDiff.DropColumn("users", "email")
+        val stmt = diff.toStatement
+        assertTrue(
+          stmt.table == "users",
+          stmt.operation.isInstanceOf[sorm.ast.DropColumnOp]
+        )
+      },
+
+      test("AlterColumn -> AlterTableStmt") {
+        val diff = SchemaDiff.AlterColumn("users", ColumnDef("name", DataType.Text, nullable = true))
+        val stmt = diff.toStatement
+        assertTrue(
+          stmt.table == "users",
+          stmt.operation.isInstanceOf[sorm.ast.AlterColumnOp]
+        )
+      },
+
+      test("AddPrimaryKey -> AlterTableStmt") {
+        val diff = SchemaDiff.AddPrimaryKey("users", List("id", "name"))
+        val stmt = diff.toStatement
+        assertTrue(
+          stmt.table == "users",
+          stmt.operation.isInstanceOf[sorm.ast.AddPrimaryKeyOp]
+        )
+      },
+
+      test("DropPrimaryKey -> AlterTableStmt") {
+        val diff = SchemaDiff.DropPrimaryKey("users")
+        val stmt = diff.toStatement
+        assertTrue(
+          stmt.table == "users",
+          stmt.operation.isInstanceOf[sorm.ast.DropPrimaryKeyOp]
+        )
       }
     ),
 
