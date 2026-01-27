@@ -1,7 +1,6 @@
 package sorm.unit
 
-import zio.test.*
-import zio.test.Assertion.*
+import munit.FunSuite
 import sorm.query.Query
 import sorm.annotation.{table, column, pk, autoIncrement, index}
 import sorm.codec.Decoder
@@ -22,255 +21,239 @@ import sorm.ast.DataType
  * 6. Scala 类型到 DataType 映射
  * 7. Option 类型到 nullable 映射
  */
-object SchemaDeriveSpec extends ZIOSpecDefault {
+class SchemaDeriveSpec extends FunSuite {
 
   val query = Query.h2
 
-  override def spec = suite("SchemaDeriveSpec")(
-    // ========== @table 注解测试 ==========
-    suite("@table annotation")(
-      test("explicit table name") {
-        @table("CUSTOM_TABLE")
-        case class Entity(@pk @column("ID") id: Long) derives Decoder
+  // ========== @table 注解测试 ==========
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("CUSTOM_TABLE"))
-      },
+  test("@table annotation - explicit table name") {
+    @table("CUSTOM_TABLE")
+    case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-      test("without @table uses snake_case of class name") {
-        case class MyEntity(@pk @column("ID") id: Long) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("CUSTOM_TABLE"))
+  }
 
-        val ddl = query.createTableDDL[MyEntity]
-        assertTrue(ddl.toUpperCase.contains("MY_ENTITY"))
-      }
-    ),
+  test("@table annotation - without @table uses snake_case of class name") {
+    case class MyEntity(@pk @column("ID") id: Long) derives Decoder
 
-    // ========== @column 注解测试 ==========
-    suite("@column annotation")(
-      test("explicit column name") {
-        @table("T1")
-        case class Entity(@pk @column("CUSTOM_ID") id: Long) derives Decoder
+    val ddl = query.createTableDDL[MyEntity]
+    assert(ddl.toUpperCase.contains("MY_ENTITY"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("CUSTOM_ID"))
-      },
+  // ========== @column 注解测试 ==========
 
-      test("without @column uses snake_case of field name") {
-        @table("T2")
-        case class Entity(@pk myField: Long) derives Decoder
+  test("@column annotation - explicit column name") {
+    @table("T1")
+    case class Entity(@pk @column("CUSTOM_ID") id: Long) derives Decoder
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("MY_FIELD"))
-      }
-    ),
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("CUSTOM_ID"))
+  }
 
-    // ========== @pk 注解测试 ==========
-    suite("@pk annotation")(
-      test("single primary key") {
-        @table("PK_TEST")
-        case class Entity(@pk @column("ID") id: Long) derives Decoder
+  test("@column annotation - without @column uses snake_case of field name") {
+    @table("T2")
+    case class Entity(@pk myField: Long) derives Decoder
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("PRIMARY KEY"))
-      },
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("MY_FIELD"))
+  }
 
-      test("without @pk has no PRIMARY KEY") {
-        @table("NO_PK_TEST")
-        case class Entity(@column("ID") id: Long, @column("NAME") name: String) derives Decoder
+  // ========== @pk 注解测试 ==========
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(!ddl.toUpperCase.contains("PRIMARY KEY"))
-      }
-    ),
+  test("@pk annotation - single primary key") {
+    @table("PK_TEST")
+    case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-    // ========== @autoIncrement 注解测试 ==========
-    suite("@autoIncrement annotation")(
-      test("auto-increment column") {
-        @table("AI_TEST")
-        case class Entity(@pk @autoIncrement @column("ID") id: Long) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("PRIMARY KEY"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("AUTO_INCREMENT"))
-      },
+  test("@pk annotation - without @pk has no PRIMARY KEY") {
+    @table("NO_PK_TEST")
+    case class Entity(@column("ID") id: Long, @column("NAME") name: String) derives Decoder
 
-      test("without @autoIncrement has no AUTO_INCREMENT") {
-        @table("NO_AI_TEST")
-        case class Entity(@pk @column("ID") id: Long) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(!ddl.toUpperCase.contains("PRIMARY KEY"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(!ddl.toUpperCase.contains("AUTO_INCREMENT"))
-      }
-    ),
+  // ========== @autoIncrement 注解测试 ==========
 
-    // ========== Scala 类型到 DataType 映射 ==========
-    suite("Scala type to DataType mapping")(
-      test("Long -> BIGINT") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("COL") col: Long) derives Decoder
+  test("@autoIncrement annotation - auto-increment column") {
+    @table("AI_TEST")
+    case class Entity(@pk @autoIncrement @column("ID") id: Long) derives Decoder
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("BIGINT"))
-      },
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("AUTO_INCREMENT"))
+  }
 
-      test("Int -> INTEGER") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: Int) derives Decoder
+  test("@autoIncrement annotation - without @autoIncrement has no AUTO_INCREMENT") {
+    @table("NO_AI_TEST")
+    case class Entity(@pk @column("ID") id: Long) derives Decoder
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("INTEGER"))
-      },
+    val ddl = query.createTableDDL[Entity]
+    assert(!ddl.toUpperCase.contains("AUTO_INCREMENT"))
+  }
 
-      test("String -> VARCHAR") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: String) derives Decoder
+  // ========== Scala 类型到 DataType 映射 ==========
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("VARCHAR"))
-      },
+  test("Scala type to DataType mapping - Long -> BIGINT") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("COL") col: Long) derives Decoder
 
-      test("BigDecimal -> DECIMAL") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: BigDecimal) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("BIGINT"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("DECIMAL"))
-      },
+  test("Scala type to DataType mapping - Int -> INTEGER") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: Int) derives Decoder
 
-      test("Boolean -> BOOLEAN") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: Boolean) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("INTEGER"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("BOOLEAN"))
-      },
+  test("Scala type to DataType mapping - String -> VARCHAR") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: String) derives Decoder
 
-      test("Double -> DOUBLE") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: Double) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("VARCHAR"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("DOUBLE"))
-      },
+  test("Scala type to DataType mapping - BigDecimal -> DECIMAL") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: BigDecimal) derives Decoder
 
-      test("Float -> DOUBLE (promoted)") {
-        @table("TYPE_TEST")
-        case class Entity(@pk @column("ID") id: Long, @column("COL") col: Float) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("DECIMAL"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        // Float may be promoted to DOUBLE or remain as REAL/FLOAT
-        assertTrue(
-          ddl.toUpperCase.contains("DOUBLE") ||
-          ddl.toUpperCase.contains("REAL") ||
-          ddl.toUpperCase.contains("FLOAT")
-        )
-      },
+  test("Scala type to DataType mapping - Boolean -> BOOLEAN") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: Boolean) derives Decoder
 
-      test("Instant -> TIMESTAMP") {
-        @table("TYPE_TEST")
-        case class Entity(
-          @pk @column("ID") id: Long,
-          @column("COL") col: java.time.Instant
-        ) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("BOOLEAN"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("TIMESTAMP"))
-      },
+  test("Scala type to DataType mapping - Double -> DOUBLE") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: Double) derives Decoder
 
-      test("UUID -> UUID") {
-        @table("TYPE_TEST")
-        case class Entity(
-          @pk @column("ID") id: Long,
-          @column("COL") col: java.util.UUID
-        ) derives Decoder
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("DOUBLE"))
+  }
 
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(ddl.toUpperCase.contains("UUID"))
-      },
+  test("Scala type to DataType mapping - Float -> DOUBLE (promoted)") {
+    @table("TYPE_TEST")
+    case class Entity(@pk @column("ID") id: Long, @column("COL") col: Float) derives Decoder
 
-      test("Array[Byte] -> BINARY/BLOB") {
-        @table("TYPE_TEST")
-        case class Entity(
-          @pk @column("ID") id: Long,
-          @column("COL") col: Array[Byte]
-        ) derives Decoder
-
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(
-          ddl.toUpperCase.contains("BINARY") ||
-          ddl.toUpperCase.contains("BLOB") ||
-          ddl.toUpperCase.contains("BYTEA")
-        )
-      }
-    ),
-
-    // ========== Option 类型到 nullable 映射 ==========
-    suite("Option type to nullable mapping")(
-      test("Option[T] is nullable (no NOT NULL constraint)") {
-        @table("NULL_TEST")
-        case class Entity(
-          @pk @column("ID") id: Long,
-          @column("OPT_COL") optCol: Option[String]
-        ) derives Decoder
-
-        val ddl = query.createTableDDL[Entity]
-        // Option 字段不应该有 NOT NULL
-        // OPT_COL 行不应该包含 "NOT NULL"
-        val lines = ddl.split("\n").map(_.trim)
-        val optColLine = lines.find(_.contains("OPT_COL"))
-        assertTrue(
-          optColLine.isDefined,
-          !optColLine.get.toUpperCase.contains("NOT NULL")
-        )
-      },
-
-      test("non-Option type is NOT NULL") {
-        @table("NOT_NULL_TEST")
-        case class Entity(
-          @pk @column("ID") id: Long,
-          @column("REQ_COL") reqCol: String
-        ) derives Decoder
-
-        val ddl = query.createTableDDL[Entity]
-        // 非 Option 字段应该有 NOT NULL
-        assertTrue(ddl.toUpperCase.contains("NOT NULL"))
-      }
-    ),
-
-    // ========== 多字段实体测试 ==========
-    suite("Multi-field entity")(
-      test("all columns are generated") {
-        @table("MULTI_TEST")
-        case class Entity(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("NAME") name: String,
-          @column("AGE") age: Int,
-          @column("EMAIL") email: Option[String]
-        ) derives Decoder
-
-        val ddl = query.createTableDDL[Entity]
-        assertTrue(
-          ddl.toUpperCase.contains("ID"),
-          ddl.toUpperCase.contains("NAME"),
-          ddl.toUpperCase.contains("AGE"),
-          ddl.toUpperCase.contains("EMAIL"),
-          ddl.toUpperCase.contains("PRIMARY KEY"),
-          ddl.toUpperCase.contains("AUTO_INCREMENT")
-        )
-      }
-    ),
-
-    // ========== preview 方法测试 ==========
-    suite("preview method")(
-      test("returns DDL list") {
-        @table("PREVIEW_TEST")
-        case class Entity(@pk @column("ID") id: Long) derives Decoder
-
-        val ddls = query.preview[Entity]
-        assertTrue(
-          ddls.nonEmpty,
-          ddls.head.toUpperCase.contains("CREATE TABLE")
-        )
-      }
+    val ddl = query.createTableDDL[Entity]
+    // Float may be promoted to DOUBLE or remain as REAL/FLOAT
+    assert(
+      ddl.toUpperCase.contains("DOUBLE") ||
+      ddl.toUpperCase.contains("REAL") ||
+      ddl.toUpperCase.contains("FLOAT")
     )
-  )
+  }
+
+  test("Scala type to DataType mapping - Instant -> TIMESTAMP") {
+    @table("TYPE_TEST")
+    case class Entity(
+      @pk @column("ID") id: Long,
+      @column("COL") col: java.time.Instant
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("TIMESTAMP"))
+  }
+
+  test("Scala type to DataType mapping - UUID -> UUID") {
+    @table("TYPE_TEST")
+    case class Entity(
+      @pk @column("ID") id: Long,
+      @column("COL") col: java.util.UUID
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("UUID"))
+  }
+
+  test("Scala type to DataType mapping - Array[Byte] -> BINARY/BLOB") {
+    @table("TYPE_TEST")
+    case class Entity(
+      @pk @column("ID") id: Long,
+      @column("COL") col: Array[Byte]
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    assert(
+      ddl.toUpperCase.contains("BINARY") ||
+      ddl.toUpperCase.contains("BLOB") ||
+      ddl.toUpperCase.contains("BYTEA")
+    )
+  }
+
+  // ========== Option 类型到 nullable 映射 ==========
+
+  test("Option type to nullable mapping - Option[T] is nullable (no NOT NULL constraint)") {
+    @table("NULL_TEST")
+    case class Entity(
+      @pk @column("ID") id: Long,
+      @column("OPT_COL") optCol: Option[String]
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    // Option 字段不应该有 NOT NULL
+    // OPT_COL 行不应该包含 "NOT NULL"
+    val lines = ddl.split("\n").map(_.trim)
+    val optColLine = lines.find(_.contains("OPT_COL"))
+    assert(optColLine.isDefined)
+    assert(!optColLine.get.toUpperCase.contains("NOT NULL"))
+  }
+
+  test("Option type to nullable mapping - non-Option type is NOT NULL") {
+    @table("NOT_NULL_TEST")
+    case class Entity(
+      @pk @column("ID") id: Long,
+      @column("REQ_COL") reqCol: String
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    // 非 Option 字段应该有 NOT NULL
+    assert(ddl.toUpperCase.contains("NOT NULL"))
+  }
+
+  // ========== 多字段实体测试 ==========
+
+  test("Multi-field entity - all columns are generated") {
+    @table("MULTI_TEST")
+    case class Entity(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("NAME") name: String,
+      @column("AGE") age: Int,
+      @column("EMAIL") email: Option[String]
+    ) derives Decoder
+
+    val ddl = query.createTableDDL[Entity]
+    assert(ddl.toUpperCase.contains("ID"))
+    assert(ddl.toUpperCase.contains("NAME"))
+    assert(ddl.toUpperCase.contains("AGE"))
+    assert(ddl.toUpperCase.contains("EMAIL"))
+    assert(ddl.toUpperCase.contains("PRIMARY KEY"))
+    assert(ddl.toUpperCase.contains("AUTO_INCREMENT"))
+  }
+
+  // ========== preview 方法测试 ==========
+
+  test("preview method - returns DDL list") {
+    @table("PREVIEW_TEST")
+    case class Entity(@pk @column("ID") id: Long) derives Decoder
+
+    val ddls = query.preview[Entity]
+    assert(ddls.nonEmpty)
+    assert(ddls.head.toUpperCase.contains("CREATE TABLE"))
+  }
 }

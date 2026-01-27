@@ -1,7 +1,6 @@
 package sorm.unit
 
-import zio.test.*
-import zio.test.Assertion.*
+import munit.FunSuite
 import sorm.ast.*
 import sorm.query.Query
 import sorm.dialect.H2Dialect
@@ -24,7 +23,7 @@ import sorm.codec.{Decoder, FieldEncoder}
  * 7. UpdateAction.stmt - UPDATE
  * 8. DeleteAction.stmt - DELETE
  */
-object DslToAstSpec extends ZIOSpecDefault {
+class DslToAstSpec extends FunSuite {
 
   // 测试用实体
   @table("USERS")
@@ -51,378 +50,311 @@ object DslToAstSpec extends ZIOSpecDefault {
 
   val query = Query.h2
 
-  override def spec = suite("DslToAstSpec")(
-    // ========== SELECT AST ==========
-    suite("SELECT AST")(
-      test("query[T] generates SelectStmt with all columns") {
-        val stmt = query[User].stmt
-        assertTrue(
-          stmt.columns.length == 4,
-          stmt.from.isInstanceOf[TableRef],
-          stmt.from.asInstanceOf[TableRef].name == "USERS",
-          stmt.where.isEmpty,
-          stmt.orderBy.isEmpty,
-          stmt.limit.isEmpty,
-          stmt.offset.isEmpty,
-          stmt.distinct == false
-        )
-      },
+  // ========== SELECT AST ==========
 
-      test("filter generates WHERE clause") {
-        val stmt = query[User].filter(_.age > 18).stmt
-        assertTrue(
-          stmt.where.isDefined,
-          stmt.where.get.isInstanceOf[BinaryOp]
-        )
-      },
+  test("SELECT AST - query[T] generates SelectStmt with all columns") {
+    val stmt = query[User].stmt
+    assertEquals(stmt.columns.length, 4)
+    assert(stmt.from.isInstanceOf[TableRef])
+    assertEquals(stmt.from.asInstanceOf[TableRef].name, "USERS")
+    assert(stmt.where.isEmpty)
+    assert(stmt.orderBy.isEmpty)
+    assert(stmt.limit.isEmpty)
+    assert(stmt.offset.isEmpty)
+    assertEquals(stmt.distinct, false)
+  }
 
-      test("multiple filters combine with AND") {
-        val stmt = query[User].filter(u => u.age > 18 && u.age < 65).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(
-          where.op == BinaryOperator.And,
-          where.left.isInstanceOf[BinaryOp],
-          where.right.isInstanceOf[BinaryOp]
-        )
-      },
+  test("SELECT AST - filter generates WHERE clause") {
+    val stmt = query[User].filter(_.age > 18).stmt
+    assert(stmt.where.isDefined)
+    assert(stmt.where.get.isInstanceOf[BinaryOp])
+  }
 
-      test("sortBy generates ORDER BY ASC") {
-        val stmt = query[User].sortBy(_.age).stmt
-        assertTrue(
-          stmt.orderBy.length == 1,
-          stmt.orderBy.head.direction == SortDirection.Asc
-        )
-      },
+  test("SELECT AST - multiple filters combine with AND") {
+    val stmt = query[User].filter(u => u.age > 18 && u.age < 65).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.And)
+    assert(where.left.isInstanceOf[BinaryOp])
+    assert(where.right.isInstanceOf[BinaryOp])
+  }
 
-      test("sortByDesc generates ORDER BY DESC") {
-        val stmt = query[User].sortByDesc(_.age).stmt
-        assertTrue(
-          stmt.orderBy.length == 1,
-          stmt.orderBy.head.direction == SortDirection.Desc
-        )
-      },
+  test("SELECT AST - sortBy generates ORDER BY ASC") {
+    val stmt = query[User].sortBy(_.age).stmt
+    assertEquals(stmt.orderBy.length, 1)
+    assertEquals(stmt.orderBy.head.direction, SortDirection.Asc)
+  }
 
-      test("sortByNullsFirst generates NULLS FIRST") {
-        val stmt = query[User].sortByNullsFirst(_.email).stmt
-        assertTrue(
-          stmt.orderBy.head.nullsHandling == NullsHandling.NullsFirst
-        )
-      },
+  test("SELECT AST - sortByDesc generates ORDER BY DESC") {
+    val stmt = query[User].sortByDesc(_.age).stmt
+    assertEquals(stmt.orderBy.length, 1)
+    assertEquals(stmt.orderBy.head.direction, SortDirection.Desc)
+  }
 
-      test("sortByNullsLast generates NULLS LAST") {
-        val stmt = query[User].sortByNullsLast(_.email).stmt
-        assertTrue(
-          stmt.orderBy.head.nullsHandling == NullsHandling.NullsLast
-        )
-      },
+  test("SELECT AST - sortByNullsFirst generates NULLS FIRST") {
+    val stmt = query[User].sortByNullsFirst(_.email).stmt
+    assertEquals(stmt.orderBy.head.nullsHandling, NullsHandling.NullsFirst)
+  }
 
-      test("take generates LIMIT") {
-        val stmt = query[User].take(10).stmt
-        assertTrue(
-          stmt.limit == Some(10),
-          stmt.offset.isEmpty
-        )
-      },
+  test("SELECT AST - sortByNullsLast generates NULLS LAST") {
+    val stmt = query[User].sortByNullsLast(_.email).stmt
+    assertEquals(stmt.orderBy.head.nullsHandling, NullsHandling.NullsLast)
+  }
 
-      test("drop generates OFFSET") {
-        val stmt = query[User].drop(5).stmt
-        assertTrue(
-          stmt.offset == Some(5),
-          stmt.limit.isEmpty
-        )
-      },
+  test("SELECT AST - take generates LIMIT") {
+    val stmt = query[User].take(10).stmt
+    assertEquals(stmt.limit, Some(10))
+    assert(stmt.offset.isEmpty)
+  }
 
-      test("take and drop generate LIMIT and OFFSET") {
-        val stmt = query[User].take(10).drop(5).stmt
-        assertTrue(
-          stmt.limit == Some(10),
-          stmt.offset == Some(5)
-        )
-      },
+  test("SELECT AST - drop generates OFFSET") {
+    val stmt = query[User].drop(5).stmt
+    assertEquals(stmt.offset, Some(5))
+    assert(stmt.limit.isEmpty)
+  }
 
-      test("distinct generates DISTINCT") {
-        val stmt = query[User].distinct.stmt
-        assertTrue(stmt.distinct == true)
-      },
+  test("SELECT AST - take and drop generate LIMIT and OFFSET") {
+    val stmt = query[User].take(10).drop(5).stmt
+    assertEquals(stmt.limit, Some(10))
+    assertEquals(stmt.offset, Some(5))
+  }
 
-      test("map single field generates single column projection") {
-        val stmt = query[User].map(_.name).stmt
-        assertTrue(
-          stmt.columns.length == 1
-        )
-      },
+  test("SELECT AST - distinct generates DISTINCT") {
+    val stmt = query[User].distinct.stmt
+    assertEquals(stmt.distinct, true)
+  }
 
-      test("map tuple generates multiple column projection") {
-        val stmt = query[User].map(u => (u.name, u.age)).stmt
-        assertTrue(
-          stmt.columns.length == 2
-        )
-      },
+  test("SELECT AST - map single field generates single column projection") {
+    val stmt = query[User].map(_.name).stmt
+    assertEquals(stmt.columns.length, 1)
+  }
 
-      test("filter then map preserves WHERE") {
-        val stmt = query[User].filter(_.age > 18).map(_.name).stmt
-        assertTrue(
-          stmt.where.isDefined,
-          stmt.columns.length == 1
-        )
-      },
+  test("SELECT AST - map tuple generates multiple column projection") {
+    val stmt = query[User].map(u => (u.name, u.age)).stmt
+    assertEquals(stmt.columns.length, 2)
+  }
 
-      test("chained operations generate correct AST") {
-        val stmt = query[User]
-          .filter(_.age >= 18)
-          .sortBy(_.name)
-          .take(10)
-          .drop(5)
-          .stmt
-        assertTrue(
-          stmt.where.isDefined,
-          stmt.orderBy.nonEmpty,
-          stmt.limit == Some(10),
-          stmt.offset == Some(5)
-        )
-      }
-    ),
+  test("SELECT AST - filter then map preserves WHERE") {
+    val stmt = query[User].filter(_.age > 18).map(_.name).stmt
+    assert(stmt.where.isDefined)
+    assertEquals(stmt.columns.length, 1)
+  }
 
-    // ========== INSERT AST ==========
-    suite("INSERT AST")(
-      test("insert single generates InsertStmt") {
-        val action = query[Product].insert(Product(0, "Widget", BigDecimal("99.99")))
-        val stmt = action.stmt
-        assertTrue(
-          stmt.table == "PRODUCTS",
-          stmt.columns.contains("NAME"),
-          stmt.columns.contains("PRICE"),
-          !stmt.columns.contains("ID"), // auto-increment excluded
-          stmt.values.length == 1
-        )
-      },
+  test("SELECT AST - chained operations generate correct AST") {
+    val stmt = query[User]
+      .filter(_.age >= 18)
+      .sortBy(_.name)
+      .take(10)
+      .drop(5)
+      .stmt
+    assert(stmt.where.isDefined)
+    assert(stmt.orderBy.nonEmpty)
+    assertEquals(stmt.limit, Some(10))
+    assertEquals(stmt.offset, Some(5))
+  }
 
-      test("insertAll generates multi-row InsertStmt") {
-        val products = List(
-          Product(0, "A", BigDecimal("1.00")),
-          Product(0, "B", BigDecimal("2.00")),
-          Product(0, "C", BigDecimal("3.00"))
-        )
-        val action = query[Product].insertAll(products)
-        val stmt = action.stmt
-        assertTrue(
-          stmt.values.length == 3,
-          stmt.values.head.length == 2 // NAME, PRICE
-        )
-      },
+  // ========== INSERT AST ==========
 
-      test("insertAll empty list generates empty values") {
-        val action = query[Product].insertAll(List.empty)
-        val stmt = action.stmt
-        assertTrue(stmt.values.isEmpty)
-      }
-    ),
+  test("INSERT AST - insert single generates InsertStmt") {
+    val action = query[Product].insert(Product(0, "Widget", BigDecimal("99.99")))
+    val stmt = action.stmt
+    assertEquals(stmt.table, "PRODUCTS")
+    assert(stmt.columns.contains("NAME"))
+    assert(stmt.columns.contains("PRICE"))
+    assert(!stmt.columns.contains("ID")) // auto-increment excluded
+    assertEquals(stmt.values.length, 1)
+  }
 
-    // ========== UPDATE AST ==========
-    suite("UPDATE AST")(
-      test("update generates UpdateStmt with assignments") {
-        val action = query[User].filter(_.id == 1L).update(u => u.copy(age = 26))
-        val stmt = action.stmt
-        assertTrue(
-          stmt.table == "USERS",
-          stmt.assignments.nonEmpty,
-          stmt.where.isDefined
-        )
-      },
-
-      test("update multiple fields generates multiple assignments") {
-        val action = query[User].filter(_.id == 1L).update(u => u.copy(name = "NewName", age = 30))
-        val stmt = action.stmt
-        assertTrue(
-          stmt.assignments.length == 2
-        )
-      },
-
-      test("update without filter generates UPDATE without WHERE") {
-        val action = query[User].update(u => u.copy(age = 100))
-        val stmt = action.stmt
-        assertTrue(
-          stmt.where.isEmpty
-        )
-      }
-    ),
-
-    // ========== DELETE AST ==========
-    suite("DELETE AST")(
-      test("delete without filter generates DELETE without WHERE") {
-        val action = query[User].delete
-        val stmt = action.stmt
-        assertTrue(
-          stmt.table == "USERS",
-          stmt.where.isEmpty
-        )
-      },
-
-      test("delete with filter generates DELETE with WHERE") {
-        val action = query[User].filter(_.id == 1L).delete
-        val stmt = action.stmt
-        assertTrue(
-          stmt.where.isDefined
-        )
-      }
-    ),
-
-    // ========== Expression AST ==========
-    suite("Expression AST")(
-      test("equals generates Eq operator") {
-        val stmt = query[User].filter(_.name == "Alice").stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Eq)
-      },
-
-      test("not equals generates Ne operator") {
-        val stmt = query[User].filter(_.name != "Alice").stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Ne)
-      },
-
-      test("greater than generates Gt operator") {
-        val stmt = query[User].filter(_.age > 18).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Gt)
-      },
-
-      test("greater or equal generates Ge operator") {
-        val stmt = query[User].filter(_.age >= 18).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Ge)
-      },
-
-      test("less than generates Lt operator") {
-        val stmt = query[User].filter(_.age < 18).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Lt)
-      },
-
-      test("less or equal generates Le operator") {
-        val stmt = query[User].filter(_.age <= 18).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Le)
-      },
-
-      test("AND generates And operator") {
-        val stmt = query[User].filter(u => u.age > 18 && u.age < 65).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.And)
-      },
-
-      test("OR generates Or operator") {
-        val stmt = query[User].filter(u => u.age < 18 || u.age > 65).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Or)
-      },
-
-      test("startsWith generates Like with prefix pattern") {
-        val stmt = query[User].filter(_.name.startsWith("A")).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Like)
-      },
-
-      test("endsWith generates Like with suffix pattern") {
-        val stmt = query[User].filter(_.name.endsWith("e")).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Like)
-      },
-
-      test("contains generates Like with infix pattern") {
-        val stmt = query[User].filter(_.name.contains("lic")).stmt
-        val where = stmt.where.get.asInstanceOf[BinaryOp]
-        assertTrue(where.op == BinaryOperator.Like)
-      }
-    ),
-
-    // ========== Aggregate AST ==========
-    suite("Aggregate AST")(
-      test("count generates COUNT(*)") {
-        val stmt = query[User].count.stmt
-        assertTrue(
-          stmt.columns.exists {
-            case ExprColumn(Count(_, _), _) => true
-            case _ => false
-          }
-        )
-      },
-
-      test("sum generates SUM with column") {
-        val stmt = query[User].sum(_.age).stmt
-        assertTrue(
-          stmt.columns.exists {
-            case ExprColumn(Sum(_), _) => true
-            case _ => false
-          }
-        )
-      },
-
-      test("avg generates AVG with column") {
-        val stmt = query[User].avg(_.age).stmt
-        assertTrue(
-          stmt.columns.exists {
-            case ExprColumn(Avg(_), _) => true
-            case _ => false
-          }
-        )
-      },
-
-      test("min generates MIN with column") {
-        val stmt = query[User].min(_.age).stmt
-        assertTrue(
-          stmt.columns.exists {
-            case ExprColumn(Min(_), _) => true
-            case _ => false
-          }
-        )
-      },
-
-      test("max generates MAX with column") {
-        val stmt = query[User].max(_.age).stmt
-        assertTrue(
-          stmt.columns.exists {
-            case ExprColumn(Max(_), _) => true
-            case _ => false
-          }
-        )
-      },
-
-      test("groupBy generates GROUP BY clause") {
-        val stmt = query[User].groupBy(_.age).count.stmt
-        assertTrue(
-          stmt.groupBy.nonEmpty
-        )
-      },
-
-      test("filter then aggregate preserves WHERE") {
-        val stmt = query[User].filter(_.age >= 18).count.stmt
-        assertTrue(
-          stmt.where.isDefined
-        )
-      }
-    ),
-
-    // ========== JOIN AST ==========
-    suite("JOIN AST")(
-      test("join generates JoinClause") {
-        val stmt = query[User].join(query[Order]).on((u, o) => u.id == o.userId).stmt
-        assertTrue(
-          stmt.from.isInstanceOf[JoinClause]
-        )
-      },
-
-      test("leftJoin generates LEFT JoinType") {
-        val stmt = query[User].leftJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
-        val join = stmt.from.asInstanceOf[JoinClause]
-        assertTrue(join.joinType == JoinType.Left)
-      },
-
-      test("rightJoin generates RIGHT JoinType") {
-        val stmt = query[User].rightJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
-        val join = stmt.from.asInstanceOf[JoinClause]
-        assertTrue(join.joinType == JoinType.Right)
-      }
+  test("INSERT AST - insertAll generates multi-row InsertStmt") {
+    val products = List(
+      Product(0, "A", BigDecimal("1.00")),
+      Product(0, "B", BigDecimal("2.00")),
+      Product(0, "C", BigDecimal("3.00"))
     )
-  )
+    val action = query[Product].insertAll(products)
+    val stmt = action.stmt
+    assertEquals(stmt.values.length, 3)
+    assertEquals(stmt.values.head.length, 2) // NAME, PRICE
+  }
+
+  test("INSERT AST - insertAll empty list generates empty values") {
+    val action = query[Product].insertAll(List.empty)
+    val stmt = action.stmt
+    assert(stmt.values.isEmpty)
+  }
+
+  // ========== UPDATE AST ==========
+
+  test("UPDATE AST - update generates UpdateStmt with assignments") {
+    val action = query[User].filter(_.id == 1L).update(u => u.copy(age = 26))
+    val stmt = action.stmt
+    assertEquals(stmt.table, "USERS")
+    assert(stmt.assignments.nonEmpty)
+    assert(stmt.where.isDefined)
+  }
+
+  test("UPDATE AST - update multiple fields generates multiple assignments") {
+    val action = query[User].filter(_.id == 1L).update(u => u.copy(name = "NewName", age = 30))
+    val stmt = action.stmt
+    assertEquals(stmt.assignments.length, 2)
+  }
+
+  test("UPDATE AST - update without filter generates UPDATE without WHERE") {
+    val action = query[User].update(u => u.copy(age = 100))
+    val stmt = action.stmt
+    assert(stmt.where.isEmpty)
+  }
+
+  // ========== DELETE AST ==========
+
+  test("DELETE AST - delete without filter generates DELETE without WHERE") {
+    val action = query[User].delete
+    val stmt = action.stmt
+    assertEquals(stmt.table, "USERS")
+    assert(stmt.where.isEmpty)
+  }
+
+  test("DELETE AST - delete with filter generates DELETE with WHERE") {
+    val action = query[User].filter(_.id == 1L).delete
+    val stmt = action.stmt
+    assert(stmt.where.isDefined)
+  }
+
+  // ========== Expression AST ==========
+
+  test("Expression AST - equals generates Eq operator") {
+    val stmt = query[User].filter(_.name == "Alice").stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Eq)
+  }
+
+  test("Expression AST - not equals generates Ne operator") {
+    val stmt = query[User].filter(_.name != "Alice").stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Ne)
+  }
+
+  test("Expression AST - greater than generates Gt operator") {
+    val stmt = query[User].filter(_.age > 18).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Gt)
+  }
+
+  test("Expression AST - greater or equal generates Ge operator") {
+    val stmt = query[User].filter(_.age >= 18).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Ge)
+  }
+
+  test("Expression AST - less than generates Lt operator") {
+    val stmt = query[User].filter(_.age < 18).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Lt)
+  }
+
+  test("Expression AST - less or equal generates Le operator") {
+    val stmt = query[User].filter(_.age <= 18).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Le)
+  }
+
+  test("Expression AST - AND generates And operator") {
+    val stmt = query[User].filter(u => u.age > 18 && u.age < 65).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.And)
+  }
+
+  test("Expression AST - OR generates Or operator") {
+    val stmt = query[User].filter(u => u.age < 18 || u.age > 65).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Or)
+  }
+
+  test("Expression AST - startsWith generates Like with prefix pattern") {
+    val stmt = query[User].filter(_.name.startsWith("A")).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Like)
+  }
+
+  test("Expression AST - endsWith generates Like with suffix pattern") {
+    val stmt = query[User].filter(_.name.endsWith("e")).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Like)
+  }
+
+  test("Expression AST - contains generates Like with infix pattern") {
+    val stmt = query[User].filter(_.name.contains("lic")).stmt
+    val where = stmt.where.get.asInstanceOf[BinaryOp]
+    assertEquals(where.op, BinaryOperator.Like)
+  }
+
+  // ========== Aggregate AST ==========
+
+  test("Aggregate AST - count generates COUNT(*)") {
+    val stmt = query[User].count.stmt
+    assert(stmt.columns.exists {
+      case ExprColumn(Count(_, _), _) => true
+      case _ => false
+    })
+  }
+
+  test("Aggregate AST - sum generates SUM with column") {
+    val stmt = query[User].sum(_.age).stmt
+    assert(stmt.columns.exists {
+      case ExprColumn(Sum(_), _) => true
+      case _ => false
+    })
+  }
+
+  test("Aggregate AST - avg generates AVG with column") {
+    val stmt = query[User].avg(_.age).stmt
+    assert(stmt.columns.exists {
+      case ExprColumn(Avg(_), _) => true
+      case _ => false
+    })
+  }
+
+  test("Aggregate AST - min generates MIN with column") {
+    val stmt = query[User].min(_.age).stmt
+    assert(stmt.columns.exists {
+      case ExprColumn(Min(_), _) => true
+      case _ => false
+    })
+  }
+
+  test("Aggregate AST - max generates MAX with column") {
+    val stmt = query[User].max(_.age).stmt
+    assert(stmt.columns.exists {
+      case ExprColumn(Max(_), _) => true
+      case _ => false
+    })
+  }
+
+  test("Aggregate AST - groupBy generates GROUP BY clause") {
+    val stmt = query[User].groupBy(_.age).count.stmt
+    assert(stmt.groupBy.nonEmpty)
+  }
+
+  test("Aggregate AST - filter then aggregate preserves WHERE") {
+    val stmt = query[User].filter(_.age >= 18).count.stmt
+    assert(stmt.where.isDefined)
+  }
+
+  // ========== JOIN AST ==========
+
+  test("JOIN AST - join generates JoinClause") {
+    val stmt = query[User].join(query[Order]).on((u, o) => u.id == o.userId).stmt
+    assert(stmt.from.isInstanceOf[JoinClause])
+  }
+
+  test("JOIN AST - leftJoin generates LEFT JoinType") {
+    val stmt = query[User].leftJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
+    val join = stmt.from.asInstanceOf[JoinClause]
+    assertEquals(join.joinType, JoinType.Left)
+  }
+
+  test("JOIN AST - rightJoin generates RIGHT JoinType") {
+    val stmt = query[User].rightJoin(query[Order]).on((u, o) => u.id == o.userId).stmt
+    val join = stmt.from.asInstanceOf[JoinClause]
+    assertEquals(join.joinType, JoinType.Right)
+  }
 }

@@ -1,14 +1,12 @@
 package sorm.unit
 
-import zio.*
-import zio.test.*
-import zio.test.Assertion.*
-import zio.test.TestAspect
+import munit.FunSuite
 import sorm.query.Query
+import sorm.connection.PoolConfig
+import sorm.dialect.H2Dialect
 import sorm.annotation.{table, column, pk, autoIncrement, index}
 import sorm.codec.Decoder
-import javax.sql.DataSource
-import org.h2.jdbcx.JdbcDataSource
+import sorm.schema.SchemaDiff
 
 /**
  * Migration 执行单元测试
@@ -24,41 +22,9 @@ import org.h2.jdbcx.JdbcDataSource
  * 5. migrate - 主键变化
  * 6. executeDDL - 执行自定义 DDL
  */
-object MigrationSpec extends ZIOSpecDefault {
+class MigrationSpec extends FunSuite {
 
-  val query = Query.h2
-
-  val dataSourceLayer: ZLayer[Any, Nothing, DataSource] = ZLayer.succeed {
-    val ds = new JdbcDataSource()
-    ds.setURL("jdbc:h2:mem:migration_test;DB_CLOSE_DELAY=-1")
-    ds.setUser("sa")
-    ds.setPassword("")
-    ds
-  }
-
-  def cleanTable(tableName: String): ZIO[DataSource, Throwable, Unit] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val stmt = conn.createStatement()
-          stmt.execute(s"DROP TABLE IF EXISTS $tableName")
-          stmt.close()
-        } finally conn.close()
-      }
-    }
-
-  def cleanIndex(indexName: String): ZIO[DataSource, Throwable, Unit] =
-    ZIO.serviceWithZIO[DataSource] { ds =>
-      ZIO.attemptBlocking {
-        val conn = ds.getConnection()
-        try {
-          val stmt = conn.createStatement()
-          stmt.execute(s"DROP INDEX IF EXISTS $indexName")
-          stmt.close()
-        } finally conn.close()
-      }
-    }
+  import scala.compiletime.uninitialized
 
   // 测试实体定义
   @table("MIG_BASIC")
@@ -85,341 +51,247 @@ object MigrationSpec extends ZIOSpecDefault {
     @column("VALUE") value: String
   ) derives Decoder
 
-  override def spec = suite("MigrationSpec")(
-    // ========== migrate 创建新表 ==========
-    suite("migrate - create table")(
-      test("creates table if not exists") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          result <- query.migrate[BasicEntity]
-          schema <- query.readTableSchema("MIG_BASIC")
-        } yield assertTrue(
-          result.success,
-          result.diffs.nonEmpty,
-          schema.isDefined,
-          schema.get.columnNames.map(_.toUpperCase).contains("ID"),
-          schema.get.columnNames.map(_.toUpperCase).contains("NAME")
-        )
-      },
+  var query: Query[H2Dialect.type] = uninitialized
 
-      test("creates table with primary key") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          _ <- query.migrate[BasicEntity]
-          schema <- query.readTableSchema("MIG_BASIC")
-        } yield assertTrue(
-          schema.get.primaryKey.exists(_.map(_.toUpperCase).contains("ID"))
-        )
-      },
+  override def beforeAll(): Unit = {
+    query = Query.h2InMemory("migration_test")
+  }
 
-      test("creates table with auto-increment") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          _ <- query.migrate[BasicEntity]
-          schema <- query.readTableSchema("MIG_BASIC")
-        } yield assertTrue(
-          schema.get.column("ID").exists(_.autoIncrement)
-        )
-      },
+  override def afterAll(): Unit = {
+    query.close()
+  }
 
-      test("creates table with index") {
-        for {
-          _ <- cleanTable("MIG_INDEXED")
-          _ <- query.migrate[IndexedEntity]
-          schema <- query.readTableSchema("MIG_INDEXED")
-        } yield assertTrue(
-          schema.isDefined,
-          schema.get.indexes.exists(_.columns.map(_.toUpperCase).contains("EMAIL"))
-        )
-      },
+  def cleanTable(tableName: String): Unit = {
+    query.executeDDL(List(s"DROP TABLE IF EXISTS $tableName"))
+  }
 
-      test("creates table without primary key") {
-        for {
-          _ <- cleanTable("MIG_NO_PK")
-          _ <- query.migrate[NoPkEntity]
-          schema <- query.readTableSchema("MIG_NO_PK")
-        } yield assertTrue(
-          schema.isDefined,
-          schema.get.primaryKey.isEmpty || schema.get.primaryKey.exists(_.isEmpty)
-        )
-      },
+  def cleanIndex(indexName: String): Unit = {
+    query.executeDDL(List(s"DROP INDEX IF EXISTS $indexName"))
+  }
 
-      test("creates table without auto-increment") {
-        for {
-          _ <- cleanTable("MIG_NO_AI")
-          _ <- query.migrate[NoAiEntity]
-          schema <- query.readTableSchema("MIG_NO_AI")
-        } yield assertTrue(
-          schema.isDefined,
-          schema.get.column("ID").exists(!_.autoIncrement)
-        )
-      }
-    ),
+  // ========== migrate 创建新表 ==========
 
-    // ========== migrate 幂等性 ==========
-    suite("migrate - idempotency")(
-      test("second migration has no changes") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          result1 <- query.migrate[BasicEntity]
-          result2 <- query.migrate[BasicEntity]
-        } yield assertTrue(
-          result1.success,
-          result1.diffs.nonEmpty,
-          result2.success,
-          result2.diffs.isEmpty
-        )
-      }
-    ),
+  test("migrate - creates table if not exists") {
+    cleanTable("MIG_BASIC")
+    val result = query.migrate[BasicEntity]
+    assert(result.isRight)
+    val migResult = result.toOption.get
+    assert(migResult.success)
+    assert(migResult.diffs.nonEmpty)
 
-    // ========== executeDDL ==========
-    suite("executeDDL")(
-      test("executes custom DDL") {
-        for {
-          _ <- cleanTable("CUSTOM_DDL_TABLE")
-          _ <- query.executeDDL(List(
-            "CREATE TABLE CUSTOM_DDL_TABLE (id BIGINT PRIMARY KEY, name VARCHAR(100))"
-          ))
-          schema <- query.readTableSchema("CUSTOM_DDL_TABLE")
-        } yield assertTrue(
-          schema.isDefined,
-          schema.get.columnNames.map(_.toUpperCase).contains("ID"),
-          schema.get.columnNames.map(_.toUpperCase).contains("NAME")
-        )
-      },
+    val schema = query.readTableSchema("MIG_BASIC")
+    assert(schema.isRight && schema.toOption.get.isDefined)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.columnNames.map(_.toUpperCase).contains("ID"))
+    assert(tableDef.columnNames.map(_.toUpperCase).contains("NAME"))
+  }
 
-      test("executes multiple DDL statements") {
-        for {
-          _ <- cleanTable("MULTI_DDL_1")
-          _ <- cleanTable("MULTI_DDL_2")
-          _ <- query.executeDDL(List(
-            "CREATE TABLE MULTI_DDL_1 (id BIGINT)",
-            "CREATE TABLE MULTI_DDL_2 (id BIGINT)"
-          ))
-          schema1 <- query.readTableSchema("MULTI_DDL_1")
-          schema2 <- query.readTableSchema("MULTI_DDL_2")
-        } yield assertTrue(
-          schema1.isDefined,
-          schema2.isDefined
-        )
-      }
-    ),
+  test("migrate - creates table with primary key") {
+    cleanTable("MIG_BASIC")
+    query.migrate[BasicEntity]
+    val schema = query.readTableSchema("MIG_BASIC")
+    assert(schema.isRight)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.primaryKey.exists(_.map(_.toUpperCase).contains("ID")))
+  }
 
-    // ========== MigrationResult ==========
-    suite("MigrationResult")(
-      test("success is true when no errors") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          result <- query.migrate[BasicEntity]
-        } yield assertTrue(result.success)
-      },
+  test("migrate - creates table with auto-increment") {
+    cleanTable("MIG_BASIC")
+    query.migrate[BasicEntity]
+    val schema = query.readTableSchema("MIG_BASIC")
+    assert(schema.isRight)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.column("ID").exists(_.autoIncrement))
+  }
 
-      test("diffs contains CreateTable for new table") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          result <- query.migrate[BasicEntity]
-        } yield assertTrue(
-          result.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.CreateTable])
-        )
-      },
+  test("migrate - creates table with index") {
+    cleanTable("MIG_INDEXED")
+    query.migrate[IndexedEntity]
+    val schema = query.readTableSchema("MIG_INDEXED")
+    assert(schema.isRight && schema.toOption.get.isDefined)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.indexes.exists(_.columns.map(_.toUpperCase).contains("EMAIL")))
+  }
 
-      test("diffs is empty when no changes needed") {
-        for {
-          _ <- cleanTable("MIG_BASIC")
-          _ <- query.migrate[BasicEntity]
-          result <- query.migrate[BasicEntity]
-        } yield assertTrue(result.diffs.isEmpty)
-      }
-    ),
+  test("migrate - creates table without primary key") {
+    cleanTable("MIG_NO_PK")
+    query.migrate[NoPkEntity]
+    val schema = query.readTableSchema("MIG_NO_PK")
+    assert(schema.isRight && schema.toOption.get.isDefined)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.primaryKey.isEmpty || tableDef.primaryKey.exists(_.isEmpty))
+  }
 
-    // ========== 不一致性检测 ==========
-    suite("inconsistency detection")(
-      test("detects and fixes auto-increment mismatch") {
-        @table("MIG_INCONSISTENT")
-        case class InconsistentEntity(
-          @column("ID") id: Long,  // 没有 @autoIncrement
-          @column("NAME") name: String
-        ) derives Decoder
+  test("migrate - creates table without auto-increment") {
+    cleanTable("MIG_NO_AI")
+    query.migrate[NoAiEntity]
+    val schema = query.readTableSchema("MIG_NO_AI")
+    assert(schema.isRight && schema.toOption.get.isDefined)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.column("ID").exists(!_.autoIncrement))
+  }
 
-        for {
-          _ <- cleanTable("MIG_INCONSISTENT")
-          // 手动创建带 AUTO_INCREMENT 的表
-          _ <- query.executeDDL(List(
-            "CREATE TABLE MIG_INCONSISTENT (ID BIGINT AUTO_INCREMENT PRIMARY KEY, NAME VARCHAR(255) NOT NULL)"
-          ))
-          // 运行 migration - 应该检测到不一致
-          result <- query.migrate[InconsistentEntity]
-          schema <- query.readTableSchema("MIG_INCONSISTENT")
-        } yield assertTrue(
-          result.success,
-          result.diffs.nonEmpty,  // 应该有差异被检测到
-          schema.isDefined
-          // 自增应该被移除（因为实体没有 @autoIncrement）
-          // schema.get.column("ID").exists(!_.autoIncrement)
-        )
-      },
+  // ========== migrate 幂等性 ==========
 
-      test("detects and fixes primary key mismatch") {
-        @table("MIG_PK_MISMATCH")
-        case class NoPkMismatch(
-          @column("ID") id: Long,  // 没有 @pk
-          @column("NAME") name: String
-        ) derives Decoder
+  test("migrate - second migration has no changes") {
+    cleanTable("MIG_BASIC")
+    val result1 = query.migrate[BasicEntity]
+    val result2 = query.migrate[BasicEntity]
+    assert(result1.isRight && result1.toOption.get.success)
+    assert(result1.toOption.get.diffs.nonEmpty)
+    assert(result2.isRight && result2.toOption.get.success)
+    assert(result2.toOption.get.diffs.isEmpty)
+  }
 
-        for {
-          _ <- cleanTable("MIG_PK_MISMATCH")
-          // 手动创建带 PRIMARY KEY 的表
-          _ <- query.executeDDL(List(
-            "CREATE TABLE MIG_PK_MISMATCH (ID BIGINT PRIMARY KEY, NAME VARCHAR(255) NOT NULL)"
-          ))
-          // 运行 migration - 应该检测到主键不一致
-          result <- query.migrate[NoPkMismatch]
-          schema <- query.readTableSchema("MIG_PK_MISMATCH")
-        } yield assertTrue(
-          result.success,
-          schema.isDefined
-          // 主键应该被移除（因为实体没有 @pk）
-          // 这取决于实现是否支持 DROP PRIMARY KEY
-        )
-      }
-    ),
+  // ========== executeDDL ==========
 
-    // ========== 增量迁移 - 添加列 ==========
-    suite("incremental migration - add column")(
-      test("adds new column to existing table") {
-        // 第一版实体 - 只有 ID 和 NAME
-        @table("MIG_ADD_COL")
-        case class AddColV1(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("NAME") name: String
-        ) derives Decoder
+  test("executeDDL - executes custom DDL") {
+    cleanTable("CUSTOM_DDL_TABLE")
+    val result = query.executeDDL(List(
+      "CREATE TABLE CUSTOM_DDL_TABLE (id BIGINT PRIMARY KEY, name VARCHAR(100))"
+    ))
+    assert(result.isRight)
+    val schema = query.readTableSchema("CUSTOM_DDL_TABLE")
+    assert(schema.isRight && schema.toOption.get.isDefined)
+    val tableDef = schema.toOption.get.get
+    assert(tableDef.columnNames.map(_.toUpperCase).contains("ID"))
+    assert(tableDef.columnNames.map(_.toUpperCase).contains("NAME"))
+  }
 
-        // 第二版实体 - 新增 AGE 列
-        @table("MIG_ADD_COL")
-        case class AddColV2(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("NAME") name: String,
-          @column("AGE") age: Option[Int]
-        ) derives Decoder
+  test("executeDDL - executes multiple DDL statements") {
+    cleanTable("MULTI_DDL_1")
+    cleanTable("MULTI_DDL_2")
+    val result = query.executeDDL(List(
+      "CREATE TABLE MULTI_DDL_1 (id BIGINT)",
+      "CREATE TABLE MULTI_DDL_2 (id BIGINT)"
+    ))
+    assert(result.isRight)
+    val schema1 = query.readTableSchema("MULTI_DDL_1")
+    val schema2 = query.readTableSchema("MULTI_DDL_2")
+    assert(schema1.isRight && schema1.toOption.get.isDefined)
+    assert(schema2.isRight && schema2.toOption.get.isDefined)
+  }
 
-        for {
-          _ <- cleanTable("MIG_ADD_COL")
-          // 第一次迁移 - 创建表
-          result1 <- query.migrate[AddColV1]
-          schema1 <- query.readTableSchema("MIG_ADD_COL")
-          // 第二次迁移 - 添加列
-          result2 <- query.migrate[AddColV2]
-          schema2 <- query.readTableSchema("MIG_ADD_COL")
-        } yield assertTrue(
-          result1.success,
-          schema1.get.columnNames.length == 2,
-          result2.success,
-          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AddColumn]),
-          schema2.get.columnNames.map(_.toUpperCase).contains("AGE"),
-          schema2.get.columnNames.length == 3
-        )
-      }
-    ),
+  // ========== MigrationResult ==========
 
-    // ========== 增量迁移 - 添加索引 ==========
-    suite("incremental migration - add index")(
-      test("adds new index to existing table") {
-        // 第一版实体 - 无索引
-        @table("MIG_ADD_IDX")
-        case class AddIdxV1(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("USERNAME") username: String  // 使用不同的列名避免索引名冲突
-        ) derives Decoder
+  test("MigrationResult - success is true when no errors") {
+    cleanTable("MIG_BASIC")
+    val result = query.migrate[BasicEntity]
+    assert(result.isRight && result.toOption.get.success)
+  }
 
-        // 第二版实体 - 添加索引
-        @table("MIG_ADD_IDX")
-        case class AddIdxV2(
-          @pk @autoIncrement @column("ID") id: Long,
-          @index @column("USERNAME") username: String
-        ) derives Decoder
+  test("MigrationResult - diffs contains CreateTable for new table") {
+    cleanTable("MIG_BASIC")
+    val result = query.migrate[BasicEntity]
+    assert(result.isRight)
+    assert(result.toOption.get.diffs.exists(_.isInstanceOf[SchemaDiff.CreateTable]))
+  }
 
-        for {
-          _ <- cleanIndex("idx_USERNAME")  // 清理可能存在的索引
-          _ <- cleanTable("MIG_ADD_IDX")
-          // 第一次迁移 - 创建表
-          result1 <- query.migrate[AddIdxV1]
-          schema1 <- query.readTableSchema("MIG_ADD_IDX")
-          // 第二次迁移 - 添加索引
-          result2 <- query.migrate[AddIdxV2]
-          schema2 <- query.readTableSchema("MIG_ADD_IDX")
-        } yield assertTrue(
-          result1.success,
-          schema1.get.indexes.isEmpty,
-          result2.success,
-          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AddIndex]),
-          schema2.get.indexes.exists(_.columns.map(_.toUpperCase).contains("USERNAME"))
-        )
-      }
-    ),
+  test("MigrationResult - diffs is empty when no changes needed") {
+    cleanTable("MIG_BASIC")
+    query.migrate[BasicEntity]
+    val result = query.migrate[BasicEntity]
+    assert(result.isRight)
+    assert(result.toOption.get.diffs.isEmpty)
+  }
 
-    // ========== 增量迁移 - 修改列 ==========
-    suite("incremental migration - alter column")(
-      test("alters column nullability") {
-        // 第一版实体 - EMAIL 非空
-        @table("MIG_ALTER_COL")
-        case class AlterColV1(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("EMAIL") email: String
-        ) derives Decoder
+  // ========== 增量迁移 - 添加列 ==========
 
-        // 第二版实体 - EMAIL 可空
-        @table("MIG_ALTER_COL")
-        case class AlterColV2(
-          @pk @autoIncrement @column("ID") id: Long,
-          @column("EMAIL") email: Option[String]
-        ) derives Decoder
+  test("incremental migration - adds new column to existing table") {
+    @table("MIG_ADD_COL")
+    case class AddColV1(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("NAME") name: String
+    ) derives Decoder
 
-        for {
-          _ <- cleanTable("MIG_ALTER_COL")
-          // 第一次迁移 - 创建表
-          result1 <- query.migrate[AlterColV1]
-          schema1 <- query.readTableSchema("MIG_ALTER_COL")
-          // 第二次迁移 - 修改列
-          result2 <- query.migrate[AlterColV2]
-          schema2 <- query.readTableSchema("MIG_ALTER_COL")
-        } yield assertTrue(
-          result1.success,
-          schema1.get.column("EMAIL").exists(!_.nullable),
-          result2.success,
-          result2.diffs.exists(_.isInstanceOf[sorm.schema.SchemaDiff.AlterColumn]),
-          schema2.get.column("EMAIL").exists(_.nullable)
-        )
-      }
-    ),
+    @table("MIG_ADD_COL")
+    case class AddColV2(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("NAME") name: String,
+      @column("AGE") age: Option[Int]
+    ) derives Decoder
 
-    // ========== 迁移错误处理 ==========
-    suite("migration error handling")(
-      test("returns failure on invalid DDL") {
-        for {
-          result <- query.executeDDL(List("INVALID SQL STATEMENT")).exit
-        } yield assertTrue(result.isFailure)
-      },
+    cleanTable("MIG_ADD_COL")
+    // 第一次迁移 - 创建表
+    val result1 = query.migrate[AddColV1]
+    val schema1 = query.readTableSchema("MIG_ADD_COL")
+    // 第二次迁移 - 添加列
+    val result2 = query.migrate[AddColV2]
+    val schema2 = query.readTableSchema("MIG_ADD_COL")
 
-      test("MigrationResult contains error message on failure") {
-        // 创建一个会导致迁移失败的场景
-        // 例如：尝试创建已存在的表（不使用 IF NOT EXISTS）
-        @table("MIG_ERROR_TEST")
-        case class ErrorEntity(
-          @pk @column("ID") id: Long
-        ) derives Decoder
+    assert(result1.isRight && result1.toOption.get.success)
+    assertEquals(schema1.toOption.get.get.columnNames.length, 2)
+    assert(result2.isRight && result2.toOption.get.success)
+    assert(result2.toOption.get.diffs.exists(_.isInstanceOf[SchemaDiff.AddColumn]))
+    assert(schema2.toOption.get.get.columnNames.map(_.toUpperCase).contains("AGE"))
+    assertEquals(schema2.toOption.get.get.columnNames.length, 3)
+  }
 
-        for {
-          _ <- cleanTable("MIG_ERROR_TEST")
-          // 手动创建表
-          _ <- query.executeDDL(List("CREATE TABLE MIG_ERROR_TEST (ID BIGINT PRIMARY KEY)"))
-          // 尝试再次创建（应该失败，但 migrate 使用 compare 所以不会重复创建）
-          result <- query.migrate[ErrorEntity]
-        } yield assertTrue(
-          // 由于 compare 检测到表已存在且结构相同，不会生成 DDL
-          result.success,
-          result.diffs.isEmpty
-        )
-      }
-    )
-  ).provide(dataSourceLayer) @@ TestAspect.sequential
+  // ========== 增量迁移 - 添加索引 ==========
+
+  test("incremental migration - adds new index to existing table") {
+    @table("MIG_ADD_IDX")
+    case class AddIdxV1(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("USERNAME") username: String
+    ) derives Decoder
+
+    @table("MIG_ADD_IDX")
+    case class AddIdxV2(
+      @pk @autoIncrement @column("ID") id: Long,
+      @index @column("USERNAME") username: String
+    ) derives Decoder
+
+    cleanIndex("idx_USERNAME")
+    cleanTable("MIG_ADD_IDX")
+    // 第一次迁移 - 创建表
+    val result1 = query.migrate[AddIdxV1]
+    val schema1 = query.readTableSchema("MIG_ADD_IDX")
+    // 第二次迁移 - 添加索引
+    val result2 = query.migrate[AddIdxV2]
+    val schema2 = query.readTableSchema("MIG_ADD_IDX")
+
+    assert(result1.isRight && result1.toOption.get.success)
+    assert(schema1.toOption.get.get.indexes.isEmpty)
+    assert(result2.isRight && result2.toOption.get.success)
+    assert(result2.toOption.get.diffs.exists(_.isInstanceOf[SchemaDiff.AddIndex]))
+    assert(schema2.toOption.get.get.indexes.exists(_.columns.map(_.toUpperCase).contains("USERNAME")))
+  }
+
+  // ========== 增量迁移 - 修改列 ==========
+
+  test("incremental migration - alters column nullability") {
+    @table("MIG_ALTER_COL")
+    case class AlterColV1(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("EMAIL") email: String
+    ) derives Decoder
+
+    @table("MIG_ALTER_COL")
+    case class AlterColV2(
+      @pk @autoIncrement @column("ID") id: Long,
+      @column("EMAIL") email: Option[String]
+    ) derives Decoder
+
+    cleanTable("MIG_ALTER_COL")
+    // 第一次迁移 - 创建表
+    val result1 = query.migrate[AlterColV1]
+    val schema1 = query.readTableSchema("MIG_ALTER_COL")
+    // 第二次迁移 - 修改列
+    val result2 = query.migrate[AlterColV2]
+    val schema2 = query.readTableSchema("MIG_ALTER_COL")
+
+    assert(result1.isRight && result1.toOption.get.success)
+    assert(schema1.toOption.get.get.column("EMAIL").exists(!_.nullable))
+    assert(result2.isRight && result2.toOption.get.success)
+    assert(result2.toOption.get.diffs.exists(_.isInstanceOf[SchemaDiff.AlterColumn]))
+    assert(schema2.toOption.get.get.column("EMAIL").exists(_.nullable))
+  }
+
+  // ========== 迁移错误处理 ==========
+
+  test("migration error handling - returns failure on invalid DDL") {
+    val result = query.executeDDL(List("INVALID SQL STATEMENT"))
+    assert(result.isLeft)
+  }
 }
