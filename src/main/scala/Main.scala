@@ -71,6 +71,10 @@ object Main {
     val result = ctx.migrate[TestEntity]
     println(s"Migration result: $result")
 
+    // Clean existing data for fresh test
+    val deleteCount = ctx.execute(ctx.table[TestEntity].delete)
+    println(s"Cleaned table, deleted rows: $deleteCount")
+
     // Verify table structure
     val schema = ctx.readTableSchema("test_entity")
     println(s"Table schema: ${schema.map(_.map(_.columns.map(c => s"${c.name}:${c.dataType}").mkString(", ")))}")
