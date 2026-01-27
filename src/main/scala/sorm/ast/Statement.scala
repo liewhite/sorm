@@ -1,10 +1,7 @@
 package sorm.ast
 
 /** SQL 语句 AST */
-sealed trait Statement {
-  /** 此语句需要的方言特性 */
-  def requiredFeatures: Set[Feature] = Set.empty
-}
+sealed trait Statement
 
 // ========== SELECT ==========
 
@@ -19,16 +16,7 @@ case class SelectStmt(
   limit: Option[Int] = None,
   offset: Option[Int] = None,
   distinct: Boolean = false
-) extends Statement {
-  override def requiredFeatures: Set[Feature] = {
-    var features = Set.empty[Feature]
-    if limit.isDefined || offset.isDefined then
-      features += Feature.LimitOffset
-    if orderBy.exists(_.nullsHandling != NullsHandling.Default) then
-      features += Feature.NullsFirstLast
-    features
-  }
-}
+) extends Statement
 
 /** SELECT 列 */
 sealed trait SelectColumn
@@ -93,22 +81,7 @@ case class InsertStmt(
   values: List[List[ValueExpr]],
   returning: Option[List[String]] = None,
   upsert: Option[UpsertClause] = None
-) extends Statement {
-  override def requiredFeatures: Set[Feature] = {
-    var features = Set.empty[Feature]
-    if returning.isDefined then features += Feature.Returning
-
-    upsert.foreach {
-      case UpsertClause.OnConflict(_, ConflictAction.DoNothing) =>
-        features += Feature.OnConflictDoNothing
-      case UpsertClause.OnConflict(_, ConflictAction.DoUpdate(_)) =>
-        features += Feature.OnConflictDoUpdate
-      case UpsertClause.OnDuplicateKeyUpdate(_) =>
-        features += Feature.OnDuplicateKeyUpdate
-    }
-    features
-  }
-}
+) extends Statement
 
 /** UPSERT 子句 (不同数据库有不同语法) */
 enum UpsertClause:
@@ -134,10 +107,7 @@ case class UpdateStmt(
   assignments: List[(String, ValueExpr)],
   where: Option[ValueExpr] = None,
   returning: Option[List[String]] = None
-) extends Statement {
-  override def requiredFeatures: Set[Feature] =
-    if returning.isDefined then Set(Feature.Returning) else Set.empty
-}
+) extends Statement
 
 // ========== DELETE ==========
 
@@ -146,10 +116,7 @@ case class DeleteStmt(
   table: String,
   where: Option[ValueExpr] = None,
   returning: Option[List[String]] = None
-) extends Statement {
-  override def requiredFeatures: Set[Feature] =
-    if returning.isDefined then Set(Feature.Returning) else Set.empty
-}
+) extends Statement
 
 // ========== DDL ==========
 

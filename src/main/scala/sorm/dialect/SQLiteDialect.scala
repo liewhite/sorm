@@ -8,15 +8,6 @@ object SQLiteDialect extends Dialect {
 
   val name: String = "SQLite"
 
-  val supportedFeatures: Set[Feature] = Set(
-    Feature.Returning,            // RETURNING clause supported (SQLite 3.35.0+)
-    Feature.LimitOffset,          // LIMIT/OFFSET supported
-    Feature.AutoIncrement,        // AUTOINCREMENT supported
-    Feature.OnConflictDoUpdate,   // ON CONFLICT ... DO UPDATE
-    Feature.OnConflictDoNothing   // ON CONFLICT ... DO NOTHING
-    // Note: SQLite does not support NULLS FIRST/LAST
-  )
-
   override def quoteIdentifier(name: String): String = s""""$name""""
 
   // ========== SELECT ==========

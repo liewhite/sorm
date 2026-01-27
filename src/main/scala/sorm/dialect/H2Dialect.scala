@@ -8,14 +8,6 @@ object H2Dialect extends Dialect {
 
   val name: String = "H2"
 
-  val supportedFeatures: Set[Feature] = Set(
-    Feature.Returning,      // H2 supports via RETURN_GENERATED_KEYS
-    Feature.NullsFirstLast, // NULLS FIRST/LAST supported
-    Feature.LimitOffset,    // LIMIT/OFFSET supported
-    Feature.AutoIncrement   // AUTO_INCREMENT supported
-    // Note: H2 uses MERGE for upsert, which is a separate DSL (not ON CONFLICT/ON DUPLICATE KEY)
-  )
-
   override def quoteIdentifier(name: String): String = s""""$name""""
 
   // ========== SELECT ==========

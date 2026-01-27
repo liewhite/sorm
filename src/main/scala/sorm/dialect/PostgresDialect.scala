@@ -8,15 +8,6 @@ object PostgresDialect extends Dialect {
 
   val name: String = "PostgreSQL"
 
-  val supportedFeatures: Set[Feature] = Set(
-    Feature.Returning,            // RETURNING clause supported
-    Feature.NullsFirstLast,       // NULLS FIRST/LAST supported
-    Feature.LimitOffset,          // LIMIT/OFFSET supported
-    Feature.SerialType,           // SERIAL/BIGSERIAL types
-    Feature.OnConflictDoUpdate,   // ON CONFLICT ... DO UPDATE
-    Feature.OnConflictDoNothing   // ON CONFLICT ... DO NOTHING
-  )
-
   // PostgreSQL 使用 "public" schema
   override def schemaPattern: String | Null = "public"
 

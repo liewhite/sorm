@@ -8,14 +8,6 @@ object MySQLDialect extends Dialect {
 
   val name: String = "MySQL"
 
-  val supportedFeatures: Set[Feature] = Set(
-    Feature.NullsFirstLast,        // MySQL 8.0+ supports NULLS FIRST/LAST
-    Feature.LimitOffset,           // LIMIT/OFFSET supported
-    Feature.AutoIncrement,         // AUTO_INCREMENT supported
-    Feature.OnDuplicateKeyUpdate   // ON DUPLICATE KEY UPDATE
-    // Note: MySQL does not support RETURNING clause
-  )
-
   override def quoteIdentifier(name: String): String = s"`$name`"
 
   // ========== SELECT ==========

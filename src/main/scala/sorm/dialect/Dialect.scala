@@ -22,17 +22,6 @@ trait Dialect {
   /** 方言名称 */
   def name: String
 
-  /** 支持的特性集合 */
-  def supportedFeatures: Set[Feature]
-
-  /** 检查语句是否可以在此方言执行 */
-  def canExecute(stmt: Statement): Either[UnsupportedFeatureError, Unit] = {
-    val required = stmt.requiredFeatures
-    val missing = required -- supportedFeatures
-    if missing.isEmpty then Right(())
-    else Left(UnsupportedFeatureError(missing, name))
-  }
-
   /** 渲染语句为 SQL */
   def render(stmt: Statement): RenderedSQL = stmt match {
     case s: SelectStmt        => renderSelect(s)
@@ -540,11 +529,3 @@ object Dialect {
     }
   }
 }
-
-/** 不支持的特性错误 */
-case class UnsupportedFeatureError(
-  features: Set[Feature],
-  dialectName: String
-) extends Exception(
-  s"Dialect $dialectName does not support: ${features.map(_.toString).mkString(", ")}"
-)
