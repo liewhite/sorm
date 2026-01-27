@@ -1,8 +1,9 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.Dialect
+import sorm.AggregateOp
 
 /** AggregateQuery - result of non-grouped aggregate operations (count, sum, avg, min, max)
   *
@@ -16,9 +17,9 @@ import sorm.dialect.Dialect
   */
 final class AggregateQuery[R](
   private[sorm] val _stmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[R],
+  val _decoder: Decoder[R],
   val dialect: Dialect
-) {
+) extends AggregateOp[R] {
 
   /** Get the underlying SelectStmt AST */
   def stmt: SelectStmt = _stmt

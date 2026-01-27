@@ -19,19 +19,19 @@ package object sorm {
   // Execute type class - unified execution interface
   export query.Execute.{given, *}
 
-  // Query types
-  type TableQuery[T <: Product, D <: dialect.Dialect] = query.TableQuery[T, D]
-  type FilteredQuery[T <: Product] = query.FilteredQuery[T]
-  type MappedQuery[T] = query.MappedQuery[T]
-  type SortedQuery[T] = query.SortedQuery[T]
-  type LimitedQuery[T] = query.LimitedQuery[T]
-  type DistinctQuery[T] = query.DistinctQuery[T]
-  type AggregateQuery[T] = query.AggregateQuery[T]
-  type GroupedQuery[T <: Product, K] = query.GroupedQuery[T, K]
-  type GroupedAggregateQuery[T] = query.GroupedAggregateQuery[T]
-  type RawQuery[T] = query.RawQuery[T]
-  type JoinedQuery[L <: Product, R <: Product] = query.JoinedQuery[L, R]
-  type JoinBuilder[L <: Product, R <: Product] = query.JoinBuilder[L, R]
+  // Query types (now in query.dsl subpackage)
+  type TableQuery[T <: Product, D <: dialect.Dialect] = query.dsl.TableQuery[T, D]
+  type FilteredQuery[T <: Product] = query.dsl.FilteredQuery[T]
+  type MappedQuery[T] = query.dsl.MappedQuery[T]
+  type SortedQuery[T] = query.dsl.SortedQuery[T]
+  type LimitedQuery[T] = query.dsl.LimitedQuery[T]
+  type DistinctQuery[T] = query.dsl.DistinctQuery[T]
+  type AggregateQuery[T] = query.dsl.AggregateQuery[T]
+  type GroupedQuery[T <: Product, K] = query.dsl.GroupedQuery[T, K]
+  type GroupedAggregateQuery[T] = query.dsl.GroupedAggregateQuery[T]
+  type RawQuery[T] = query.dsl.RawQuery[T]
+  type JoinedQuery[L <: Product, R <: Product] = query.dsl.JoinedQuery[L, R]
+  type JoinBuilder[L <: Product, R <: Product] = query.dsl.JoinBuilder[L, R]
 
   // Action types
   // Note: InsertAction[T, D] is not aliased due to two type parameters

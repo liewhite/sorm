@@ -1,4 +1,4 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
@@ -7,6 +7,7 @@ import sorm.dialect.Dialect
 import sorm.dsl.SortNulls
 import sorm.action.*
 import sorm.`macro`.{QueryStepMacro, AggregateMacro}
+import sorm.SelectOp
 import zio.*
 import java.sql.SQLException
 
@@ -32,7 +33,7 @@ final class FilteredQuery[T <: Product](
   private[sorm] val condition: ValueExpr,
   private[sorm] val _decoder: Decoder[T],
   val dialect: Dialect
-) extends Aggregatable[T] {
+) extends Aggregatable[T] with SelectOp[T] {
 
   // ========== Aggregatable Implementation ==========
 

@@ -2,6 +2,7 @@ package sorm.action
 
 import sorm.ast.*
 import sorm.dialect.Dialect
+import sorm.UpdateOp
 
 /** UpdateAction - represents an UPDATE operation
   *
@@ -10,7 +11,7 @@ import sorm.dialect.Dialect
 final class UpdateAction[T](
   private[sorm] val _stmt: UpdateStmt,
   val dialect: Dialect
-) {
+) extends UpdateOp {
 
   /** Get the underlying UpdateStmt AST */
   def stmt: UpdateStmt = _stmt

@@ -1,9 +1,10 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.Dialect
 import sorm.`macro`.AggregateMacro
+import sorm.GroupedAggregateOp
 
 /** GroupedAggregateQuery - result of grouped aggregate operations
   *
@@ -17,9 +18,9 @@ import sorm.`macro`.AggregateMacro
   */
 final class GroupedAggregateQuery[R](
   private[sorm] val _stmt: SelectStmt,
-  private[sorm] val _decoder: Decoder[R],
+  val _decoder: Decoder[R],
   val dialect: Dialect
-) {
+) extends GroupedAggregateOp[R] {
 
   /** Get the underlying SelectStmt AST */
   def stmt: SelectStmt = _stmt

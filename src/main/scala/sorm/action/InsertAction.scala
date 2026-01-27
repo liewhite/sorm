@@ -3,6 +3,7 @@ package sorm.action
 import sorm.ast.*
 import sorm.dialect.Dialect
 import sorm.`macro`.QueryStepMacro
+import sorm.InsertOp
 
 /** InsertAction - represents an INSERT operation
   *
@@ -13,7 +14,7 @@ final class InsertAction[T <: Product, D <: Dialect](
   private[sorm] val _stmt: InsertStmt,
   val dialect: D,
   private[sorm] val isNoOp: Boolean = false
-) {
+) extends InsertOp {
 
   /** Get the underlying InsertStmt AST */
   def stmt: InsertStmt = _stmt
@@ -34,7 +35,7 @@ final class InsertAction[T <: Product, D <: Dialect](
   // ========== Internal Accessors ==========
 
   private[sorm] def getStmt: InsertStmt = _stmt
-  private[sorm] def getIsNoOp: Boolean = isNoOp
+  def getIsNoOp: Boolean = isNoOp
 }
 
 object InsertAction {

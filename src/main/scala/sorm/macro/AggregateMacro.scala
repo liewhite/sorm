@@ -1,7 +1,7 @@
 package sorm.`macro`
 
 import scala.quoted.*
-import sorm.query.*
+import sorm.query.dsl.*
 import sorm.codec.Decoder
 import sorm.dialect.Dialect
 

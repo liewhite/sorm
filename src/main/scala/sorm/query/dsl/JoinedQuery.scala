@@ -1,4 +1,4 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
@@ -6,6 +6,7 @@ import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.dsl.SortNulls
 import sorm.`macro`.QueryStepMacro
+import sorm.SelectOp
 import zio.*
 import java.sql.SQLException
 
@@ -30,7 +31,7 @@ final class JoinedQuery[L <: Product, R <: Product](
   private[sorm] val leftColumns: List[String],
   private[sorm] val rightColumns: List[String],
   val dialect: Dialect
-) {
+) extends SelectOp[(L, R)] {
 
   // ========== Query Properties ==========
 

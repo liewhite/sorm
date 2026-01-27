@@ -2,7 +2,7 @@ package sorm.dsl
 
 import sorm.ast.SqlParam
 import sorm.dialect.{Dialect, H2Dialect}
-import sorm.query.{TableQuery, RawQuery}
+import sorm.query.dsl.{TableQuery, RawQuery}
 import sorm.codec.Decoder
 import sorm.`macro`.QueryStepMacro
 import sorm.connection.{DbContext, Transaction}

@@ -5,10 +5,16 @@ import sorm.ast.SelectStmt
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.query.dsl.RawQuery
+import sorm.query.executor.QueryExecutor
+import sorm.{SelectOp, AggregateOp, GroupedAggregateOp, InsertOp, UpdateOp, DeleteOp, InsertReturningOp}
 import zio.*
 import java.sql.SQLException
 
 /** Execute type class - unified execution interface for all query/action types
+  *
+  * Uses marker traits (SelectOp, AggregateOp, etc.) to group similar types,
+  * reducing given instances from 14 to 8.
   *
   * Example:
   * {{{
@@ -33,102 +39,72 @@ trait Execute[Op] {
 object Execute {
   type Aux[Op, R] = Execute[Op] { type Result = R }
 
-  // ========== SELECT Query Types ==========
+  // ========== SELECT Operations (7 types unified) ==========
+  // TableQuery, FilteredQuery, MappedQuery, SortedQuery, LimitedQuery, DistinctQuery, JoinedQuery
 
-  given tableQueryExecute[T <: Product, D <: Dialect]: Aux[TableQuery[T, D], List[T]] = new Execute[TableQuery[T, D]] {
+  given selectOpExecute[Op <: SelectOp[T], T]: Aux[Op, List[T]] = new Execute[Op] {
     type Result = List[T]
-    def run(op: TableQuery[T, D]): ZIO[DbContext[Dialect], SQLException, List[T]] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, List[T]] =
       QueryExecutor.executeSelect(op.stmt, op.decoder)
   }
 
-  given filteredQueryExecute[T <: Product]: Aux[FilteredQuery[T], List[T]] = new Execute[FilteredQuery[T]] {
-    type Result = List[T]
-    def run(op: FilteredQuery[T]): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
+  // ========== AggregateOp (1 type) ==========
+  // AggregateQuery
 
-  given mappedQueryExecute[R]: Aux[MappedQuery[R], List[R]] = new Execute[MappedQuery[R]] {
-    type Result = List[R]
-    def run(op: MappedQuery[R]): ZIO[DbContext[Dialect], SQLException, List[R]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
-
-  given sortedQueryExecute[T]: Aux[SortedQuery[T], List[T]] = new Execute[SortedQuery[T]] {
-    type Result = List[T]
-    def run(op: SortedQuery[T]): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
-
-  given limitedQueryExecute[T]: Aux[LimitedQuery[T], List[T]] = new Execute[LimitedQuery[T]] {
-    type Result = List[T]
-    def run(op: LimitedQuery[T]): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
-
-  given distinctQueryExecute[T]: Aux[DistinctQuery[T], List[T]] = new Execute[DistinctQuery[T]] {
-    type Result = List[T]
-    def run(op: DistinctQuery[T]): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
-
-  given joinedQueryExecute[L <: Product, R <: Product]: Aux[JoinedQuery[L, R], List[(L, R)]] = new Execute[JoinedQuery[L, R]] {
-    type Result = List[(L, R)]
-    def run(op: JoinedQuery[L, R]): ZIO[DbContext[Dialect], SQLException, List[(L, R)]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
-  }
-
-  // ========== AggregateQuery ==========
-
-  given aggregateExecute[R]: Aux[AggregateQuery[R], R] = new Execute[AggregateQuery[R]] {
+  given aggregateOpExecute[Op <: AggregateOp[R], R]: Aux[Op, R] = new Execute[Op] {
     type Result = R
-    def run(op: AggregateQuery[R]): ZIO[DbContext[Dialect], SQLException, R] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, R] =
       QueryExecutor.executeAggregate(op.stmt, op._decoder)
   }
 
-  // ========== GroupedAggregateQuery ==========
+  // ========== GroupedAggregateOp (1 type) ==========
+  // GroupedAggregateQuery
 
-  given groupedAggregateExecute[R]: Aux[GroupedAggregateQuery[R], List[R]] = new Execute[GroupedAggregateQuery[R]] {
+  given groupedAggregateOpExecute[Op <: GroupedAggregateOp[R], R]: Aux[Op, List[R]] = new Execute[Op] {
     type Result = List[R]
-    def run(op: GroupedAggregateQuery[R]): ZIO[DbContext[Dialect], SQLException, List[R]] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, List[R]] =
       QueryExecutor.executeGroupedAggregate(op.stmt, op._decoder)
   }
 
-  // ========== InsertAction ==========
+  // ========== InsertOp (1 type) ==========
+  // InsertAction
 
-  given insertExecute[T <: Product, D <: Dialect]: Aux[InsertAction[T, D], Long] = new Execute[InsertAction[T, D]] {
+  given insertOpExecute[Op <: InsertOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: InsertAction[T, D]): ZIO[DbContext[Dialect], SQLException, Long] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
       if op.getIsNoOp then ZIO.succeed(0L)
       else QueryExecutor.executeInsert(op.stmt)
   }
 
-  // ========== InsertReturning ==========
+  // ========== UpdateOp (1 type) ==========
+  // UpdateAction
 
-  given insertReturningExecute[R]: Aux[InsertReturning[R], R] = new Execute[InsertReturning[R]] {
-    type Result = R
-    def run(op: InsertReturning[R]): ZIO[DbContext[Dialect], SQLException, R] =
-      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder)
-  }
-
-  // ========== UpdateAction ==========
-
-  given updateExecute[T]: Aux[UpdateAction[T], Long] = new Execute[UpdateAction[T]] {
+  given updateOpExecute[Op <: UpdateOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: UpdateAction[T]): ZIO[DbContext[Dialect], SQLException, Long] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
       QueryExecutor.executeUpdate(op.stmt)
   }
 
-  // ========== DeleteAction ==========
+  // ========== DeleteOp (1 type) ==========
+  // DeleteAction
 
-  given deleteExecute[T]: Aux[DeleteAction[T], Long] = new Execute[DeleteAction[T]] {
+  given deleteOpExecute[Op <: DeleteOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: DeleteAction[T]): ZIO[DbContext[Dialect], SQLException, Long] =
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
       QueryExecutor.executeDelete(op.stmt)
   }
 
-  // ========== RawQuery ==========
-  // Note: RawQuery doesn't produce AST (SelectStmt), it holds raw SQL string directly.
-  // Therefore it needs special handling instead of using QueryExecutor.executeSelect.
+  // ========== InsertReturningOp (1 type) ==========
+  // InsertReturning
+
+  given insertReturningOpExecute[Op <: InsertReturningOp[R], R]: Aux[Op, R] = new Execute[Op] {
+    type Result = R
+    def run(op: Op): ZIO[DbContext[Dialect], SQLException, R] =
+      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder)
+  }
+
+  // ========== RawQuery (special handling) ==========
+  // RawQuery doesn't use AST, holds raw SQL string directly.
 
   given rawQueryExecute[T]: Aux[RawQuery[T], List[T]] = new Execute[RawQuery[T]] {
     type Result = List[T]
@@ -163,7 +139,6 @@ object Execute {
       e.run(op)
 
   // ========== Convenience methods for List-returning queries ==========
-  // Unified extension for all query types that return List[T]
 
   extension [Op, T](op: Op)(using e: Aux[Op, List[T]])
     /** Execute and return single result (fail if not exactly one) */

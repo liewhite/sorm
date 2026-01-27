@@ -1,4 +1,4 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder

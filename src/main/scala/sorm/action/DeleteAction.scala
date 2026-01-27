@@ -2,6 +2,7 @@ package sorm.action
 
 import sorm.ast.*
 import sorm.dialect.Dialect
+import sorm.DeleteOp
 
 /** DeleteAction - represents a DELETE operation
   *
@@ -10,7 +11,7 @@ import sorm.dialect.Dialect
 final class DeleteAction[T](
   private[sorm] val _stmt: DeleteStmt,
   val dialect: Dialect
-) {
+) extends DeleteOp {
 
   /** Get the underlying DeleteStmt AST */
   def stmt: DeleteStmt = _stmt

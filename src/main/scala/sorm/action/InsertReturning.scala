@@ -3,6 +3,7 @@ package sorm.action
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.dialect.Dialect
+import sorm.InsertReturningOp
 
 /** InsertReturning - represents an INSERT with RETURNING clause
   *
@@ -12,7 +13,7 @@ final class InsertReturning[R](
   private[sorm] val _stmt: InsertStmt,
   private[sorm] val _decoder: Decoder[R],
   val dialect: Dialect
-) {
+) extends InsertReturningOp[R] {
 
   /** Get the underlying InsertStmt AST */
   def stmt: InsertStmt = _stmt
@@ -26,7 +27,7 @@ final class InsertReturning[R](
   // ========== Internal Accessors ==========
 
   private[sorm] def getStmt: InsertStmt = _stmt
-  private[sorm] def getDecoder: Decoder[R] = _decoder
+  def getDecoder: Decoder[R] = _decoder
 }
 
 object InsertReturning {

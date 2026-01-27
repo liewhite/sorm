@@ -1,9 +1,10 @@
-package sorm.query
+package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
 import sorm.connection.DbContext
 import sorm.dialect.Dialect
+import sorm.SelectOp
 import zio.*
 import java.sql.SQLException
 
@@ -24,7 +25,7 @@ final class SortedQuery[T](
   private[sorm] val _stmt: SelectStmt,
   private[sorm] val _decoder: Decoder[T],
   val dialect: Dialect
-) {
+) extends SelectOp[T] {
 
   // ========== Query Properties ==========
 

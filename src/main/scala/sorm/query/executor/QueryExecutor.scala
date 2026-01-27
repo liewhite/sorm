@@ -1,4 +1,4 @@
-package sorm.query
+package sorm.query.executor
 
 import sorm.ast.*
 import sorm.ast.SqlParam
