@@ -33,16 +33,6 @@ trait Execute[Op] {
 object Execute {
   type Aux[Op, R] = Execute[Op] { type Result = R }
 
-  // Helper method to create Execute instances for SELECT queries
-  private def selectExecute[Q](
-    getStmt: Q => SelectStmt,
-    getDecoder: Q => Decoder[?]
-  ): Aux[Q, List[?]] = new Execute[Q] {
-    type Result = List[?]
-    def run(op: Q): ZIO[DbContext[Dialect], SQLException, List[?]] =
-      QueryExecutor.executeSelect(getStmt(op), getDecoder(op).asInstanceOf[Decoder[Any]])
-  }
-
   // ========== SELECT Query Types ==========
 
   given tableQueryExecute[T <: Product, D <: Dialect]: Aux[TableQuery[T, D], List[T]] = new Execute[TableQuery[T, D]] {
@@ -137,6 +127,8 @@ object Execute {
   }
 
   // ========== RawQuery ==========
+  // Note: RawQuery doesn't produce AST (SelectStmt), it holds raw SQL string directly.
+  // Therefore it needs special handling instead of using QueryExecutor.executeSelect.
 
   given rawQueryExecute[T]: Aux[RawQuery[T], List[T]] = new Execute[RawQuery[T]] {
     type Result = List[T]
@@ -170,55 +162,17 @@ object Execute {
     def execute(using e: Execute[Op]): ZIO[DbContext[Dialect], SQLException, e.Result] =
       e.run(op)
 
-  // ========== Convenience methods for SELECT queries ==========
+  // ========== Convenience methods for List-returning queries ==========
+  // Unified extension for all query types that return List[T]
 
-  extension [T <: Product, D <: Dialect](op: TableQuery[T, D])
+  extension [Op, T](op: Op)(using e: Aux[Op, List[T]])
+    /** Execute and return single result (fail if not exactly one) */
     def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
+      e.run(op).flatMap(singleResult)
+
+    /** Execute and return Option */
     def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
-
-  extension [T <: Product](op: FilteredQuery[T])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
-
-  extension [R](op: MappedQuery[R])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, R] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[R]] =
-      op.execute.map(_.headOption)
-
-  extension [T](op: SortedQuery[T])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
-
-  extension [T](op: LimitedQuery[T])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
-
-  extension [T](op: DistinctQuery[T])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
-
-  extension [L <: Product, R <: Product](op: JoinedQuery[L, R])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, (L, R)] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[(L, R)]] =
-      op.execute.map(_.headOption)
-
-  extension [T](op: RawQuery[T])
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      op.execute.flatMap(singleResult)
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      op.execute.map(_.headOption)
+      e.run(op).map(_.headOption)
 
   // ========== Convenience methods for InsertReturning ==========
 
