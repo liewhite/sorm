@@ -7,15 +7,9 @@ lazy val root = project
     version := "0.1.0-SNAPSHOT",
     scalaVersion := scala3Version,
 
-    // ZIO dependencies
+    // Agroal connection pool
     libraryDependencies ++= Seq(
-      "dev.zio" %% "zio" % "2.1.14",
-      "dev.zio" %% "zio-streams" % "2.1.14"
-    ),
-
-    // HikariCP connection pool
-    libraryDependencies ++= Seq(
-      "com.zaxxer" % "HikariCP" % "5.1.0"
+      "io.agroal" % "agroal-pool" % "2.5"
     ),
 
     // Database drivers
@@ -26,12 +20,8 @@ lazy val root = project
 
     // Test dependencies
     libraryDependencies ++= Seq(
-      "org.scalameta" %% "munit" % "1.0.0" % Test,
-      "dev.zio" %% "zio-test" % "2.1.14" % Test,
-      "dev.zio" %% "zio-test-sbt" % "2.1.14" % Test
+      "org.scalameta" %% "munit" % "1.0.0" % Test
     ),
-
-    testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework"),
 
     // Enable macro paradise for Scala 3
     scalacOptions ++= Seq(

@@ -4,8 +4,7 @@ import sorm.ast.*
 import sorm.ast.SqlParam
 import sorm.codec.Decoder
 import sorm.dialect.{Dialect, RenderedSQL}
-import sorm.connection.DbContext
-import zio.*
+import sorm.query.Query
 import java.sql.{Connection, PreparedStatement, ResultSet, SQLException, Statement}
 
 /** JDBC 查询执行器 */
@@ -13,12 +12,16 @@ object QueryExecutor {
 
   // ========== SELECT 执行 ==========
 
-  /** 执行 SELECT 语句 (无额外参数) */
+  /** 执行 SELECT 语句 */
   def executeSelect[T](
     stmt: SelectStmt,
-    decoder: Decoder[T]
-  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
-    executeSelectWithParams(stmt, Nil, decoder)
+    decoder: Decoder[T],
+    query: Query[?]
+  ): Either[SQLException, List[T]] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.render(stmt)
+      executeQueryInternal(conn, rendered, Nil, decoder)
+    }
 
   /** 执行聚合查询，返回单个值
     *
@@ -26,13 +29,12 @@ object QueryExecutor {
     */
   def executeAggregate[R](
     stmt: SelectStmt,
-    decoder: Decoder[R]
-  ): ZIO[DbContext[Dialect], SQLException, R] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.render(stmt)
-        executeAggregateInternal(conn, rendered, decoder)
-      }
+    decoder: Decoder[R],
+    query: Query[?]
+  ): Either[SQLException, R] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.render(stmt)
+      executeAggregateInternal(conn, rendered, decoder)
     }
 
   /** 执行分组聚合查询，返回列表
@@ -41,33 +43,20 @@ object QueryExecutor {
     */
   def executeGroupedAggregate[R](
     stmt: SelectStmt,
-    decoder: Decoder[R]
-  ): ZIO[DbContext[Dialect], SQLException, List[R]] =
-    executeSelect(stmt, decoder)  // 复用现有逻辑
-
-  /** 执行 SELECT 语句 (带额外参数) */
-  def executeSelectWithParams[T](
-    stmt: SelectStmt,
-    extraParams: List[SqlParam],
-    decoder: Decoder[T]
-  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.render(stmt)
-        executeQueryInternal(conn, rendered, extraParams, decoder)
-      }
-    }
+    decoder: Decoder[R],
+    query: Query[?]
+  ): Either[SQLException, List[R]] =
+    executeSelect(stmt, decoder, query)
 
   /** 执行任意 SQL 查询 */
   def executeQuery[T](
     sql: String,
     params: List[SqlParam],
-    decoder: Decoder[T]
-  ): ZIO[DbContext[Dialect], SQLException, List[T]] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        executeQueryInternal(conn, RenderedSQL(sql, params), Nil, decoder)
-      }
+    decoder: Decoder[T],
+    query: Query[?]
+  ): Either[SQLException, List[T]] =
+    query.withConnection { conn =>
+      executeQueryInternal(conn, RenderedSQL(sql, params), Nil, decoder)
     }
 
   private def executeQueryInternal[T](
@@ -110,36 +99,32 @@ object QueryExecutor {
   // ========== INSERT 执行 ==========
 
   /** 执行 INSERT 语句，返回影响的行数 */
-  def executeInsert(stmt: InsertStmt): ZIO[DbContext[Dialect], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderInsert(stmt)
-        executeUpdateInternal(conn, rendered)
-      }
+  def executeInsert(stmt: InsertStmt, query: Query[?]): Either[SQLException, Long] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderInsert(stmt)
+      executeUpdateInternal(conn, rendered)
     }
 
   /** 执行 INSERT 并返回生成的键 */
   def executeInsertReturning[T](
     stmt: InsertStmt,
-    decoder: Decoder[T]
-  ): ZIO[DbContext[Dialect], SQLException, T] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderInsert(stmt)
-        executeInsertReturningInternal(conn, rendered, decoder)
-      }
+    decoder: Decoder[T],
+    query: Query[?]
+  ): Either[SQLException, T] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderInsert(stmt)
+      executeInsertReturningInternal(conn, rendered, decoder)
     }
 
   /** 执行 INSERT 并返回可选的生成键 */
   def executeInsertReturningOption[T](
     stmt: InsertStmt,
-    decoder: Decoder[T]
-  ): ZIO[DbContext[Dialect], SQLException, Option[T]] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderInsert(stmt)
-        executeInsertReturningOptionInternal(conn, rendered, decoder)
-      }
+    decoder: Decoder[T],
+    query: Query[?]
+  ): Either[SQLException, Option[T]] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderInsert(stmt)
+      executeInsertReturningOptionInternal(conn, rendered, decoder)
     }
 
   private def executeInsertReturningInternal[T](
@@ -179,50 +164,42 @@ object QueryExecutor {
   // ========== UPDATE 执行 ==========
 
   /** 执行 UPDATE 语句，返回影响的行数 */
-  def executeUpdate(stmt: UpdateStmt): ZIO[DbContext[Dialect], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderUpdate(stmt)
-        executeUpdateInternal(conn, rendered)
-      }
+  def executeUpdate(stmt: UpdateStmt, query: Query[?]): Either[SQLException, Long] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderUpdate(stmt)
+      executeUpdateInternal(conn, rendered)
     }
 
   // ========== DELETE 执行 ==========
 
   /** 执行 DELETE 语句，返回影响的行数 */
-  def executeDelete(stmt: DeleteStmt): ZIO[DbContext[Dialect], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderDelete(stmt)
-        executeUpdateInternal(conn, rendered)
-      }
+  def executeDelete(stmt: DeleteStmt, query: Query[?]): Either[SQLException, Long] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderDelete(stmt)
+      executeUpdateInternal(conn, rendered)
     }
 
   // ========== DDL 执行 ==========
 
   /** 执行 CREATE TABLE 语句 */
-  def executeCreateTable(stmt: CreateTableStmt): ZIO[DbContext[Dialect], SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val rendered = ctx.dialect.renderCreateTable(stmt)
-        val ps = conn.prepareStatement(rendered.sql)
-        try {
-          ps.executeUpdate()
-          ()
-        } finally ps.close()
-      }
+  def executeCreateTable(stmt: CreateTableStmt, query: Query[?]): Either[SQLException, Unit] =
+    query.withConnection { conn =>
+      val rendered = query.dialect.renderCreateTable(stmt)
+      val ps = conn.prepareStatement(rendered.sql)
+      try {
+        ps.executeUpdate()
+        ()
+      } finally ps.close()
     }
 
   /** 执行任意 DDL 语句 */
-  def executeDDL(sql: String): ZIO[DbContext[Dialect], SQLException, Unit] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        val stmt = conn.createStatement()
-        try {
-          stmt.execute(sql)
-          ()
-        } finally stmt.close()
-      }
+  def executeDDL(sql: String, query: Query[?]): Either[SQLException, Unit] =
+    query.withConnection { conn =>
+      val stmt = conn.createStatement()
+      try {
+        stmt.execute(sql)
+        ()
+      } finally stmt.close()
     }
 
   // ========== 通用更新执行 ==========
@@ -230,12 +207,11 @@ object QueryExecutor {
   /** 执行任意更新语句，返回影响的行数 */
   def executeUpdateSQL(
     sql: String,
-    params: List[SqlParam]
-  ): ZIO[DbContext[Dialect], SQLException, Long] =
-    ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-      ctx.withConnection { conn =>
-        executeUpdateInternal(conn, RenderedSQL(sql, params))
-      }
+    params: List[SqlParam],
+    query: Query[?]
+  ): Either[SQLException, Long] =
+    query.withConnection { conn =>
+      executeUpdateInternal(conn, RenderedSQL(sql, params))
     }
 
   private def executeUpdateInternal(

@@ -2,11 +2,8 @@ package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.`macro`.AggregateMacro
-import zio.*
-import java.sql.SQLException
 
 /** GroupedQuery - query after .groupBy()
   *

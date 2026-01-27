@@ -2,13 +2,10 @@ package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.query.dsl.SortNulls
 import sorm.`macro`.QueryStepMacro
 import sorm.SelectOp
-import zio.*
-import java.sql.SQLException
 
 /** DistinctQuery - query after .distinct()
   *

@@ -2,11 +2,8 @@ package sorm.query.dsl
 
 import sorm.ast.*
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.SelectOp
-import zio.*
-import java.sql.SQLException
 
 /** LimitedQuery - query after .take()/.drop() pagination
   *

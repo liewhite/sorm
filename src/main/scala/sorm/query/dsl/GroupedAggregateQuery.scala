@@ -12,7 +12,7 @@ import sorm.GroupedAggregateOp
   *
   * Example:
   * {{{
-  * query[User].groupBy(_.department).count.execute  // ZIO[DbContext[Dialect], SQLException, List[(String, Long)]]
+  * query.execute(query[User].groupBy(_.department).count)  // Either[SQLException, List[(String, Long)]]
   * query[User].groupBy(_.department).count.sql      // "SELECT department, COUNT(*) FROM users GROUP BY department"
   * }}}
   */

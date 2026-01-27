@@ -3,18 +3,16 @@ package sorm.query
 import sorm.action.*
 import sorm.ast.SelectStmt
 import sorm.codec.Decoder
-import sorm.connection.DbContext
 import sorm.dialect.Dialect
 import sorm.query.dsl.RawQuery
 import sorm.query.executor.QueryExecutor
 import sorm.{SelectOp, AggregateOp, GroupedAggregateOp, InsertOp, UpdateOp, DeleteOp, InsertReturningOp}
-import zio.*
 import java.sql.SQLException
 
-/** Execute type class - unified execution interface for all query/action types
+/** Execute 类型类 - 所有查询/动作的统一执行接口
   *
-  * Uses marker traits (SelectOp, AggregateOp, etc.) to group similar types,
-  * reducing given instances from 14 to 8.
+  * 使用 marker traits (SelectOp, AggregateOp 等) 分组相似类型，
+  * 返回 Either[SQLException, Result]。
   *
   * Example:
   * {{{
@@ -33,7 +31,7 @@ import java.sql.SQLException
   */
 trait Execute[Op] {
   type Result
-  def run(op: Op): ZIO[DbContext[Dialect], SQLException, Result]
+  def run(op: Op, query: Query[?]): Either[SQLException, Result]
 }
 
 object Execute {
@@ -44,8 +42,8 @@ object Execute {
 
   given selectOpExecute[Op <: SelectOp[T], T]: Aux[Op, List[T]] = new Execute[Op] {
     type Result = List[T]
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      QueryExecutor.executeSelect(op.stmt, op.decoder)
+    def run(op: Op, query: Query[?]): Either[SQLException, List[T]] =
+      QueryExecutor.executeSelect(op.stmt, op.decoder, query)
   }
 
   // ========== AggregateOp (1 type) ==========
@@ -53,8 +51,8 @@ object Execute {
 
   given aggregateOpExecute[Op <: AggregateOp[R], R]: Aux[Op, R] = new Execute[Op] {
     type Result = R
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, R] =
-      QueryExecutor.executeAggregate(op.stmt, op._decoder)
+    def run(op: Op, query: Query[?]): Either[SQLException, R] =
+      QueryExecutor.executeAggregate(op.stmt, op._decoder, query)
   }
 
   // ========== GroupedAggregateOp (1 type) ==========
@@ -62,8 +60,8 @@ object Execute {
 
   given groupedAggregateOpExecute[Op <: GroupedAggregateOp[R], R]: Aux[Op, List[R]] = new Execute[Op] {
     type Result = List[R]
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, List[R]] =
-      QueryExecutor.executeGroupedAggregate(op.stmt, op._decoder)
+    def run(op: Op, query: Query[?]): Either[SQLException, List[R]] =
+      QueryExecutor.executeGroupedAggregate(op.stmt, op._decoder, query)
   }
 
   // ========== InsertOp (1 type) ==========
@@ -71,9 +69,9 @@ object Execute {
 
   given insertOpExecute[Op <: InsertOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
-      if op.getIsNoOp then ZIO.succeed(0L)
-      else QueryExecutor.executeInsert(op.stmt)
+    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
+      if op.getIsNoOp then Right(0L)
+      else QueryExecutor.executeInsert(op.stmt, query)
   }
 
   // ========== UpdateOp (1 type) ==========
@@ -81,8 +79,8 @@ object Execute {
 
   given updateOpExecute[Op <: UpdateOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
-      QueryExecutor.executeUpdate(op.stmt)
+    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
+      QueryExecutor.executeUpdate(op.stmt, query)
   }
 
   // ========== DeleteOp (1 type) ==========
@@ -90,8 +88,8 @@ object Execute {
 
   given deleteOpExecute[Op <: DeleteOp]: Aux[Op, Long] = new Execute[Op] {
     type Result = Long
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, Long] =
-      QueryExecutor.executeDelete(op.stmt)
+    def run(op: Op, query: Query[?]): Either[SQLException, Long] =
+      QueryExecutor.executeDelete(op.stmt, query)
   }
 
   // ========== InsertReturningOp (1 type) ==========
@@ -99,8 +97,8 @@ object Execute {
 
   given insertReturningOpExecute[Op <: InsertReturningOp[R], R]: Aux[Op, R] = new Execute[Op] {
     type Result = R
-    def run(op: Op): ZIO[DbContext[Dialect], SQLException, R] =
-      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder)
+    def run(op: Op, query: Query[?]): Either[SQLException, R] =
+      QueryExecutor.executeInsertReturning(op.stmt, op.getDecoder, query)
   }
 
   // ========== RawQuery (special handling) ==========
@@ -108,60 +106,33 @@ object Execute {
 
   given rawQueryExecute[T]: Aux[RawQuery[T], List[T]] = new Execute[RawQuery[T]] {
     type Result = List[T]
-    def run(op: RawQuery[T]): ZIO[DbContext[Dialect], SQLException, List[T]] =
-      ZIO.serviceWithZIO[DbContext[Dialect]] { ctx =>
-        ctx.withConnection { conn =>
-          val stmt = conn.prepareStatement(op.sqlString)
+    def run(op: RawQuery[T], query: Query[?]): Either[SQLException, List[T]] =
+      query.withConnection { conn =>
+        val stmt = conn.prepareStatement(op.sqlString)
+        try {
+          QueryExecutor.setParameters(stmt, op.parameters)
+          val rs = stmt.executeQuery()
           try {
-            QueryExecutor.setParameters(stmt, op.parameters)
-            val rs = stmt.executeQuery()
-            try {
-              val buffer = scala.collection.mutable.ListBuffer[T]()
-              while (rs.next()) {
-                buffer += op.decoder.decode(rs, 0)
-              }
-              buffer.toList
-            } finally {
-              rs.close()
+            val buffer = scala.collection.mutable.ListBuffer[T]()
+            while (rs.next()) {
+              buffer += op.decoder.decode(rs, 0)
             }
+            buffer.toList
           } finally {
-            stmt.close()
+            rs.close()
           }
+        } finally {
+          stmt.close()
         }
       }
   }
 
-  // ========== Extension methods ==========
-
-  extension [Op](op: Op)
-    /** Execute the operation and return the result */
-    def execute(using e: Execute[Op]): ZIO[DbContext[Dialect], SQLException, e.Result] =
-      e.run(op)
-
-  // ========== Convenience methods for List-returning queries ==========
-
-  extension [Op, T](op: Op)(using e: Aux[Op, List[T]])
-    /** Execute and return single result (fail if not exactly one) */
-    def executeSingle: ZIO[DbContext[Dialect], SQLException, T] =
-      e.run(op).flatMap(singleResult)
-
-    /** Execute and return Option */
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[T]] =
-      e.run(op).map(_.headOption)
-
-  // ========== Convenience methods for InsertReturning ==========
-
-  extension [R](op: InsertReturning[R])
-    /** Execute insert and return the generated value as Option */
-    def executeOption: ZIO[DbContext[Dialect], SQLException, Option[R]] =
-      QueryExecutor.executeInsertReturningOption(op.stmt, op.getDecoder)
-
   // ========== Helper ==========
 
-  private def singleResult[T](results: List[T]): ZIO[Any, SQLException, T] =
+  private def singleResult[T](results: List[T]): Either[SQLException, T] =
     results match {
-      case head :: Nil => ZIO.succeed(head)
-      case Nil         => ZIO.fail(new SQLException("Expected single result but got none"))
-      case _           => ZIO.fail(new SQLException(s"Expected single result but got ${results.size}"))
+      case head :: Nil => Right(head)
+      case Nil         => Left(new SQLException("Expected single result but got none"))
+      case _           => Left(new SQLException(s"Expected single result but got ${results.size}"))
     }
 }

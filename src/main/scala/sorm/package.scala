@@ -40,10 +40,7 @@ package object sorm {
   type InsertReturning[T] = action.InsertReturning[T]
 
   // Connection
-  type DbContext = connection.DbContext
-  val DbContext = connection.DbContext
   val ConnectionPool = connection.ConnectionPool
-  val Transaction = connection.Transaction
   type PoolConfig = connection.PoolConfig
   val PoolConfig = connection.PoolConfig
 

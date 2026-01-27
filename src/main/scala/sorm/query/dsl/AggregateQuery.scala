@@ -11,8 +11,8 @@ import sorm.AggregateOp
   *
   * Example:
   * {{{
-  * query[User].count.execute        // ZIO[DbContext[Dialect], SQLException, Long]
-  * query[User].sum(_.age).execute   // ZIO[DbContext[Dialect], SQLException, Option[BigDecimal]]
+  * query.execute(query[User].count)        // Either[SQLException, Long]
+  * query.execute(query[User].sum(_.age))   // Either[SQLException, Option[BigDecimal]]
   * }}}
   */
 final class AggregateQuery[R](

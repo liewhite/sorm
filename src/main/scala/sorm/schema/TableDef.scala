@@ -27,3 +27,12 @@ case class TableDef(
   def column(name: String): Option[ColumnDef] = columns.find(_.name == name)
   def columnNames: List[String] = columns.map(_.name)
 }
+
+/** Migration result */
+case class MigrationResult(
+  tableName: String,
+  diffs: List[SchemaDiff],
+  executedDDLs: List[String],
+  success: Boolean,
+  errorMessage: Option[String] = None
+)
