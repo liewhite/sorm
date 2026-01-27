@@ -135,4 +135,27 @@ object Execute {
       case Nil         => Left(new SQLException("Expected single result but got none"))
       case _           => Left(new SQLException(s"Expected single result but got ${results.size}"))
     }
+
+  // ========== Extension Methods ==========
+  // 允许直接在 DSL 操作上调用 .execute
+  //
+  // 使用方式:
+  // given q: Query[H2Dialect.type] = Query.h2InMemory("test")
+  // query[User].filter(_.age > 18).execute  // 自动推导返回 Either[SQLException, List[User]]
+  //
+  // 或显式传入:
+  // query[User].filter(_.age > 18).execute(using myQuery)
+
+  extension [Op](op: Op)
+    /** 执行操作，返回类型由 Execute 类型类自动推导 */
+    def execute(using q: Query[?], e: Execute[Op]): Either[SQLException, e.Result] =
+      e.run(op, q)
+
+    /** 执行并期望单个结果 */
+    def executeSingle[T](using q: Query[?], e: Execute.Aux[Op, List[T]]): Either[SQLException, T] =
+      e.run(op, q).flatMap(singleResult)
+
+    /** 执行并返回可选结果 */
+    def executeOption[T](using q: Query[?], e: Execute.Aux[Op, List[T]]): Either[SQLException, Option[T]] =
+      e.run(op, q).map(_.headOption)
 }
